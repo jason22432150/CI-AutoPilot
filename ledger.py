@@ -4,6 +4,8 @@ import sqlite3
 from urllib.parse import urlsplit
 from projects import limits
 
+PHASES = {"monitoring", "ready", "verifying", "awaiting_response", "stopped", "paused"}
+
 def binding(config):
     return json.dumps([
         config["repo"].lower(), config["branch"],
@@ -30,11 +32,39 @@ class Ledger:
             db.execute("""CREATE TABLE IF NOT EXISTS budgets (
                 binding TEXT PRIMARY KEY, rounds INTEGER NOT NULL,
                 failures INTEGER NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS checkpoints (
+                binding TEXT PRIMARY KEY, phase TEXT NOT NULL,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
             db.commit()
             return db
         except Exception:
             db.close()
             raise
+
+    @staticmethod
+    def _checkpoint(db, config, phase):
+        if phase not in PHASES:
+            raise ValueError("Invalid task phase")
+        db.execute("""INSERT INTO checkpoints(binding,phase) VALUES (?,?)
+            ON CONFLICT(binding) DO UPDATE SET phase=excluded.phase,
+            updated_at=CURRENT_TIMESTAMP""", (binding(config), phase))
+
+    def checkpoint(self, config, phase):
+        db = self.connect()
+        try:
+            with db:
+                self._checkpoint(db, config, phase)
+        finally:
+            db.close()
+
+    def load_checkpoint(self, config):
+        db = self.connect()
+        try:
+            row = db.execute("SELECT phase FROM checkpoints WHERE binding=?",
+                             (binding(config),)).fetchone()
+            return row[0] if row and row[0] in PHASES else None
+        finally:
+            db.close()
 
     def contains(self, config, key):
         db = self.connect()
@@ -108,6 +138,7 @@ class Ledger:
                 db.execute("""INSERT INTO budgets(binding,rounds,failures) VALUES (?,?,?)
                     ON CONFLICT(binding) DO UPDATE SET rounds=excluded.rounds,
                     failures=excluded.failures""", (binding(config), rounds, failures))
+                self._checkpoint(db, config, "awaiting_response")
                 return True, f"CI 續接 {rounds} 輪；連續非成功 {failures} 輪"
         finally:
             db.close()

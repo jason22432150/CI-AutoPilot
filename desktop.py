@@ -7,8 +7,8 @@ from pathlib import Path
 import webbrowser
 from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay
 from ledger import Ledger
-from timing import POLL_INTERVAL, response_action
-from projects import FIELDS, load_projects, save_projects, new_project, binding_conflict, limits
+from timing import response_action
+from projects import FIELDS, load_projects, save_projects, new_project, binding_conflict, limits, monitor_options
 
 CONFIG = Path.home() / ".ci-autopilot.json"
 
@@ -48,6 +48,17 @@ class ProjectPanel:
             self.entries.append(entry)
         self.reset_button = ttk.Button(budget_frame, text="重設計數", command=self.reset_budget)
         self.reset_button.pack(side="left", padx=4)
+        options = ttk.Frame(frame)
+        options.grid(row=10, column=0, columnspan=2, sticky="ew", pady=5)
+        ttk.Label(options, text="輪詢間隔（秒）").pack(side="left")
+        for key, width in (("poll_interval", 5), ("message", 35)):
+            if key == "message":
+                ttk.Label(options, text="續接文字").pack(side="left", padx=6)
+            var = tk.StringVar(value=config[key])
+            self.fields[key] = var
+            entry = ttk.Entry(options, textvariable=var, width=width)
+            entry.pack(side="left", padx=3, fill="x", expand=key == "message")
+            self.entries.append(entry)
         self.status = tk.StringVar(value="尚未開始監控")
         ttk.Label(frame, textvariable=self.status, wraplength=620).grid(
             row=4, column=0, columnspan=2, sticky="w", pady=12)
@@ -70,6 +81,32 @@ class ProjectPanel:
         self.log = tk.Text(frame, height=5, state="disabled")
         self.log.grid(row=9, column=0, columnspan=2, sticky="nsew")
         frame.rowconfigure(9, weight=1)
+        self.restore_hint(config)
+
+    def restore_hint(self, cfg):
+        try:
+            ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
+            validate(cfg["repo"], cfg["branch"], ids, cfg["url"])
+        except (ValueError, TypeError):
+            return
+        try:
+            phase = self.app.ledger.load_checkpoint(cfg)
+            hints = {
+                "monitoring": "上次監控中斷；按開始監控重新查詢 CI",
+                "ready": "上次 CI 已完成；按開始監控重新驗證",
+                "verifying": "上次續接驗證中斷；按開始監控重新驗證",
+                "awaiting_response": "上次已領取 CI；請確認 ChatGPT 是否已送出及回覆，再輸入狀態標記",
+                "paused": "上次任務暫停；請檢查後手動開始",
+                "stopped": "上次已停止；不會自動恢復"
+            }
+            if phase in hints:
+                self.status.set(hints[phase])
+        except Exception as exc:
+            self.status.set("無法讀取上次任務狀態：" + str(exc))
+
+    def checkpoint(self, phase):
+        if self.active:
+            self.app.ledger.checkpoint(self.active, phase)
 
     def config(self):
         return {"id": self.id, **{k: self.fields[k].get().strip() for k in FIELDS}}
@@ -162,6 +199,7 @@ class ProjectPanel:
             ):
                 raise ValueError("其他執行中的專案已使用相同 Repository/Branch 或對話")
             limits(cfg)
+            monitor_options(cfg)
             rounds, failures, reason = self.app.ledger.budget(cfg)
             if reason:
                 self.stop()
@@ -171,8 +209,14 @@ class ProjectPanel:
         except Exception as exc:
             messagebox.showerror("設定錯誤", str(exc))
             return
-        self.stop()
+        self.stop(record=False)
         self.active = cfg
+        try:
+            self.checkpoint("monitoring")
+        except Exception as exc:
+            self.stop(record=False)
+            self.status.set("任務狀態保存失敗：" + str(exc))
+            return
         self.set_locked(True)
         self.cancel = threading.Event()
         self.status.set("查詢 GitHub Actions…")
@@ -189,6 +233,7 @@ class ProjectPanel:
         except Exception as exc:
             self.events.put((generation, "error", str(exc)))
             return
+        interval, _ = monitor_options(cfg)
         gate = Gate(ids)
         failures = 0
         while not cancel.is_set():
@@ -221,7 +266,7 @@ class ProjectPanel:
                 self.events.put((generation, "poll", f"暫時性錯誤：{exc}；{delay:.0f} 秒後重試 ({failures}/5)"))
                 cancel.wait(delay)
                 continue
-            cancel.wait(POLL_INTERVAL)
+            cancel.wait(interval)
 
     def drain(self):
         while True:
@@ -250,15 +295,36 @@ class ProjectPanel:
             self.log.see("end")
             self.log.configure(state="disabled")
             if kind == "ready":
+                try:
+                    self.checkpoint("ready")
+                except Exception as exc:
+                    self.stop(record=False)
+                    self.status.set("任務狀態保存失敗：" + str(exc))
+                    continue
                 self.ready = True
                 self.next_button.configure(state="normal")
                 self.app.root.bell()
             elif kind == "error":
-                self.stop()
+                self.stop(phase="paused")
                 self.status.set("已暫停：" + text)
+                self.app.root.bell()
             self.app.refresh_tab(self)
 
-    def stop(self):
+    def stop(self, record=True, phase="stopped"):
+        error = None
+        if record:
+            try:
+                if self.active:
+                    self.checkpoint(phase)
+                else:
+                    cfg = self.config()
+                    ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
+                    validate(cfg["repo"], cfg["branch"], ids, cfg["url"])
+                    self.app.ledger.checkpoint(cfg, phase)
+            except (ValueError, TypeError):
+                pass
+            except Exception as exc:
+                error = str(exc)
         if self.cancel:
             self.cancel.set()
         self.discovery_id += 1
@@ -269,11 +335,17 @@ class ProjectPanel:
         self.active = None
         self.set_locked(False)
         self.next_button.configure(state="disabled")
-        self.status.set("已停止")
+        self.status.set("已停止" if not error else "已停止；狀態保存失敗：" + error)
         self.app.refresh_tab(self)
 
     def continue_chat(self):
         if not self.ready or not self.active:
+            return
+        try:
+            self.checkpoint("verifying")
+        except Exception as exc:
+            self.stop(record=False)
+            self.status.set("任務狀態保存失敗：" + str(exc))
             return
         self.ready = False
         self.next_button.configure(state="disabled")
@@ -305,16 +377,17 @@ class ProjectPanel:
             self.status.set("保存續接紀錄失敗：" + str(exc))
             return
         url = self.active["url"]
+        _, message = monitor_options(self.active)
         self.ready_key = None
         try:
             self.app.root.clipboard_clear()
-            self.app.root.clipboard_append("繼續下一步")
+            self.app.root.clipboard_append(message)
             if webbrowser.open(url):
                 self.status.set(info + "；已複製訊息，請確認並送出")
             else:
                 self.status.set(info + "；已複製訊息，請自行開啟指定對話")
         except Exception as exc:
-            self.stop()
+            self.stop(record=False)
             self.status.set("已記錄 CI 續接，但剪貼簿或瀏覽器操作失敗；請手動續接：" + str(exc))
         self.app.refresh_tab(self)
 
@@ -335,7 +408,7 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title("CI-AutoPilot")
-        root.geometry("760x510")
+        root.geometry("800x580")
         self.panels = []
         self.ledger = Ledger(Path.home() / ".ci-autopilot-receipts.sqlite3")
         toolbar = ttk.Frame(root, padding=8)
@@ -410,7 +483,8 @@ class App:
         except OSError as exc:
             if not messagebox.askyesno("儲存失敗", f"{exc}\n仍要離開？"):
                 return
-        self.stop_all()
+        for p in self.panels:
+            p.stop(record=False)
         self.root.destroy()
 
 if __name__ == "__main__":

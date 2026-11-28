@@ -5,8 +5,19 @@ import tempfile
 from pathlib import Path
 from uuid import uuid4
 
-DEFAULTS = {"branch": "main", "max_rounds": "50", "max_failures": "5"}
-FIELDS = ("repo", "branch", "ids", "url", "max_rounds", "max_failures")
+DEFAULTS = {"branch": "main", "max_rounds": "50", "max_failures": "5",
+            "poll_interval": "30", "message": "繼續下一步"}
+FIELDS = ("repo", "branch", "ids", "url", "max_rounds", "max_failures",
+          "poll_interval", "message")
+
+def monitor_options(config):
+    interval = int(config.get("poll_interval", DEFAULTS["poll_interval"]))
+    message = config.get("message", DEFAULTS["message"]).strip()
+    if not 15 <= interval <= 300:
+        raise ValueError("監控間隔必須介於 15 至 300 秒")
+    if not message or len(message) > 2000:
+        raise ValueError("續接文字必須介於 1 至 2000 字元")
+    return interval, message
 
 def limits(config):
     values = []
