@@ -1,5 +1,4 @@
-"""Local desktop UI; one independent monitoring session per window."""
-import json
+"""Multi-project local desktop UI."""
 import queue
 import threading
 import tkinter as tk
@@ -7,42 +6,39 @@ from tkinter import ttk, messagebox
 from pathlib import Path
 import webbrowser
 from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP
+from projects import FIELDS, load_projects, save_projects, new_project, binding_conflict
 
 CONFIG = Path.home() / ".ci-autopilot.json"
 
-class App:
-    def __init__(self, root):
-        self.root = root
-        root.title("CI-AutoPilot")
-        root.geometry("680x460")
+class ProjectPanel:
+    def __init__(self, app, config):
+        self.app = app
+        self.id = config["id"]
         self.events = queue.Queue()
         self.cancel = None
         self.generation = 0
         self.ready = False
-        self.url = ""
+        self.active = None
         self.fields = {}
+        self.entries = []
+        frame = self.frame = ttk.Frame(app.tabs, padding=12)
+        frame.columnconfigure(1, weight=1)
         labels = [("repo", "GitHub owner/repo"), ("branch", "分支"),
                   ("ids", "Workflow ID（逗號分隔）"), ("url", "ChatGPT 對話網址")]
-        try:
-            data = json.loads(CONFIG.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                data = {}
-        except (OSError, ValueError):
-            data = {}
-        frame = ttk.Frame(root, padding=16)
-        frame.pack(fill="both", expand=True)
-        frame.columnconfigure(1, weight=1)
         for row, (key, label) in enumerate(labels):
             ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=5)
-            var = tk.StringVar(value=data.get(key, "main" if key == "branch" else ""))
+            var = tk.StringVar(value=config[key])
             self.fields[key] = var
-            ttk.Entry(frame, textvariable=var).grid(row=row, column=1, sticky="ew", pady=5)
+            entry = ttk.Entry(frame, textvariable=var)
+            entry.grid(row=row, column=1, sticky="ew", pady=5)
+            self.entries.append(entry)
         self.status = tk.StringVar(value="尚未開始監控")
         ttk.Label(frame, textvariable=self.status, wraplength=620).grid(
-            row=4, column=0, columnspan=2, sticky="w", pady=15)
+            row=4, column=0, columnspan=2, sticky="w", pady=12)
         buttons = ttk.Frame(frame)
         buttons.grid(row=5, column=0, columnspan=2, sticky="w")
-        ttk.Button(buttons, text="開始監控", command=self.start).pack(side="left")
+        self.start_button = ttk.Button(buttons, text="開始監控", command=self.start)
+        self.start_button.pack(side="left")
         ttk.Button(buttons, text="停止", command=self.stop).pack(side="left", padx=8)
         self.next_button = ttk.Button(buttons, text="複製繼續並開啟對話",
                                       command=self.continue_chat, state="disabled")
@@ -56,24 +52,34 @@ class App:
         self.log = tk.Text(frame, height=5, state="disabled")
         self.log.grid(row=9, column=0, columnspan=2, sticky="nsew")
         frame.rowconfigure(9, weight=1)
-        root.after(200, self.drain)
-        root.protocol("WM_DELETE_WINDOW", self.close)
+
+    def config(self):
+        return {"id": self.id, **{k: self.fields[k].get().strip() for k in FIELDS}}
+
+    def set_locked(self, locked):
+        for entry in self.entries:
+            entry.configure(state="disabled" if locked else "normal")
+        self.start_button.configure(state="disabled" if locked else "normal")
 
     def start(self):
-        cfg = {k: v.get().strip() for k, v in self.fields.items()}
+        cfg = self.config()
         try:
             ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
             validate(cfg["repo"], cfg["branch"], ids, cfg["url"])
-            temp = CONFIG.with_suffix(".tmp")
-            temp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-            temp.replace(CONFIG)
+            if binding_conflict(
+                [p.active for p in self.app.panels if p is not self and p.active], cfg
+            ):
+                raise ValueError("其他執行中的專案已使用相同 Repository/Branch 或對話")
+            self.app.save()
         except (ValueError, OSError) as exc:
             messagebox.showerror("設定錯誤", str(exc))
             return
         self.stop()
-        self.url = cfg["url"]
+        self.active = cfg
+        self.set_locked(True)
         self.cancel = threading.Event()
         self.status.set("查詢 GitHub Actions…")
+        self.app.refresh_tab(self)
         threading.Thread(target=self.worker,
                          args=(self.generation, self.cancel, cfg, ids), daemon=True).start()
 
@@ -97,7 +103,6 @@ class App:
                 if ready:
                     return
             except Exception as exc:
-                gate.candidate = None
                 self.events.put((generation, "error", str(exc)))
                 return
             cancel.wait(30)
@@ -107,43 +112,53 @@ class App:
             try:
                 generation, kind, text = self.events.get_nowait()
             except queue.Empty:
-                break
+                return
             if generation != self.generation:
                 continue
             self.status.set(text)
             self.log.configure(state="normal")
             self.log.insert("end", text + "\n")
+            if int(self.log.index("end-1c").split(".")[0]) > 200:
+                self.log.delete("1.0", "51.0")
             self.log.see("end")
             self.log.configure(state="disabled")
             if kind == "ready":
                 self.ready = True
                 self.next_button.configure(state="normal")
-                self.root.bell()
+                self.app.root.bell()
             elif kind == "error":
                 self.stop()
                 self.status.set("已暫停：" + text)
-        self.root.after(200, self.drain)
+            self.app.refresh_tab(self)
 
     def stop(self):
         if self.cancel:
             self.cancel.set()
         self.generation += 1
         self.ready = False
+        self.active = None
+        self.set_locked(False)
         self.next_button.configure(state="disabled")
         self.status.set("已停止")
+        self.app.refresh_tab(self)
 
     def continue_chat(self):
-        if not self.ready:
+        if not self.ready or not self.active:
             return
+        url = self.active["url"]
         self.ready = False
         self.next_button.configure(state="disabled")
-        self.root.clipboard_clear()
-        self.root.clipboard_append("繼續下一步")
-        webbrowser.open(self.url)
-        self.status.set("已複製訊息；請在指定對話確認並送出")
+        self.app.root.clipboard_clear()
+        self.app.root.clipboard_append("繼續下一步")
+        if webbrowser.open(url):
+            self.status.set("已複製訊息；請在指定對話確認並送出")
+        else:
+            self.status.set("已複製訊息；無法開啟瀏覽器，請自行開啟指定對話")
+        self.app.refresh_tab(self)
 
     def apply_marker(self):
         tag = parse_status(self.marker.get())
+        self.marker.delete(0, "end")
         if tag in STOP or tag is None:
             self.stop()
             self.status.set("已停止：" + (tag or "無法辨識 AI 狀態"))
@@ -153,8 +168,85 @@ class App:
             self.stop()
             self.status.set("AI 可繼續；請確認對話後手動續接")
 
+class App:
+    def __init__(self, root):
+        self.root = root
+        root.title("CI-AutoPilot")
+        root.geometry("760x510")
+        self.panels = []
+        toolbar = ttk.Frame(root, padding=8)
+        toolbar.pack(fill="x")
+        ttk.Button(toolbar, text="新增專案", command=self.add).pack(side="left")
+        ttk.Button(toolbar, text="移除專案", command=self.remove).pack(side="left", padx=5)
+        ttk.Button(toolbar, text="儲存設定", command=self.save_ui).pack(side="left")
+        ttk.Button(toolbar, text="全部停止", command=self.stop_all).pack(side="right")
+        self.tabs = ttk.Notebook(root)
+        self.tabs.pack(fill="both", expand=True, padx=8, pady=8)
+        try:
+            configs = load_projects(CONFIG)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("設定讀取失敗", f"{exc}\n原設定檔未修改；請修正後重新開啟。")
+            root.destroy()
+            return
+        for config in configs:
+            self.add(config)
+        root.after(200, self.drain)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+
+    def add(self, config=None):
+        panel = ProjectPanel(self, config or new_project())
+        self.panels.append(panel)
+        self.tabs.add(panel.frame, text="新專案")
+        self.refresh_tab(panel)
+        self.tabs.select(panel.frame)
+
+    def refresh_tab(self, panel):
+        if panel not in self.panels:
+            return
+        repo = panel.config()["repo"] or "新專案"
+        prefix = "✓ " if panel.ready else "● " if panel.active else ""
+        self.tabs.tab(panel.frame, text=prefix + repo.split("/")[-1])
+
+    def remove(self):
+        selected = self.tabs.select()
+        panel = next((p for p in self.panels if str(p.frame) == selected), None)
+        if not panel or not messagebox.askyesno("移除專案", "停止監控並移除此專案？"):
+            return
+        panel.stop()
+        self.panels.remove(panel)
+        self.tabs.forget(panel.frame)
+        panel.frame.destroy()
+        if not self.panels:
+            self.add()
+        self.save_ui()
+
+    def save(self):
+        save_projects(CONFIG, [p.config() for p in self.panels])
+        for p in self.panels:
+            self.refresh_tab(p)
+
+    def save_ui(self):
+        try:
+            self.save()
+        except OSError as exc:
+            messagebox.showerror("儲存失敗", str(exc))
+
+    def stop_all(self):
+        for p in self.panels:
+            p.stop()
+
+    def drain(self):
+        for p in self.panels:
+            p.drain()
+        self.root.after(200, self.drain)
+
     def close(self):
-        self.stop()
+        try:
+            self.save()
+        except OSError as exc:
+            if not messagebox.askyesno("儲存失敗", f"{exc}\n仍要離開？"):
+                return
+        self.stop_all()
         self.root.destroy()
 
 if __name__ == "__main__":
