@@ -2,6 +2,7 @@
 import json
 import sqlite3
 from urllib.parse import urlsplit
+from projects import limits
 
 def binding(config):
     return json.dumps([
@@ -26,6 +27,9 @@ class Ledger:
                 binding TEXT NOT NULL, event TEXT NOT NULL,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY (binding, event))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS budgets (
+                binding TEXT PRIMARY KEY, rounds INTEGER NOT NULL,
+                failures INTEGER NOT NULL)""")
             db.commit()
             return db
         except Exception:
@@ -47,5 +51,63 @@ class Ledger:
                 result = db.execute("INSERT OR IGNORE INTO receipts(binding,event) VALUES (?,?)",
                                     (binding(config), event_id(key)))
                 return result.rowcount == 1
+        finally:
+            db.close()
+
+    @staticmethod
+    def counters(db, config):
+        return db.execute("SELECT rounds,failures FROM budgets WHERE binding=?",
+                          (binding(config),)).fetchone() or (0, 0)
+
+    @staticmethod
+    def blocked(config, rounds, failures):
+        max_rounds, max_failures = limits(config)
+        if rounds >= max_rounds:
+            return "已達 CI 續接輪數上限"
+        if failures >= max_failures:
+            return "已達連續 CI 非成功上限"
+        return None
+
+    def budget(self, config):
+        db = self.connect()
+        try:
+            rounds, failures = self.counters(db, config)
+            return rounds, failures, self.blocked(config, rounds, failures)
+        finally:
+            db.close()
+
+    def reset_budget(self, config):
+        """Reset counters only; previously claimed events remain deduplicated."""
+        db = self.connect()
+        try:
+            with db:
+                db.execute("DELETE FROM budgets WHERE binding=?", (binding(config),))
+        finally:
+            db.close()
+
+    def claim_guarded(self, config, key):
+        """Check limits and claim an event atomically. Never count duplicates."""
+        db = self.connect()
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if db.execute("SELECT 1 FROM receipts WHERE binding=? AND event=?",
+                              (binding(config), event_id(key))).fetchone():
+                    return False, "此 CI 已領取"
+                rounds, failures = self.counters(db, config)
+                reason = self.blocked(config, rounds, failures)
+                if reason:
+                    return False, reason
+                rounds += 1
+                # Neutral/skipped are not failures; cancellation/timeout and other
+                # non-success outcomes are conservatively treated as failed rounds.
+                failed = any(row[2] not in {"success", "neutral", "skipped"} for row in key[1])
+                failures = failures + 1 if failed else 0
+                db.execute("INSERT INTO receipts(binding,event) VALUES (?,?)",
+                           (binding(config), event_id(key)))
+                db.execute("""INSERT INTO budgets(binding,rounds,failures) VALUES (?,?,?)
+                    ON CONFLICT(binding) DO UPDATE SET rounds=excluded.rounds,
+                    failures=excluded.failures""", (binding(config), rounds, failures))
+                return True, f"CI 續接 {rounds} 輪；連續非成功 {failures} 輪"
         finally:
             db.close()

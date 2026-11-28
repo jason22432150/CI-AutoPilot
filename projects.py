@@ -5,12 +5,22 @@ import tempfile
 from pathlib import Path
 from uuid import uuid4
 
-FIELDS = ("repo", "branch", "ids", "url")
+DEFAULTS = {"branch": "main", "max_rounds": "50", "max_failures": "5"}
+FIELDS = ("repo", "branch", "ids", "url", "max_rounds", "max_failures")
+
+def limits(config):
+    values = []
+    for key in ("max_rounds", "max_failures"):
+        value = int(config.get(key, DEFAULTS[key]))
+        if not 1 <= value <= 10000:
+            raise ValueError("輪數及連續失敗上限必須介於 1 至 10000")
+        values.append(value)
+    return tuple(values)
 
 def new_project(values=None):
     values = values or {}
     return {"id": uuid4().hex, **{
-        k: str(values.get(k, "main" if k == "branch" else "")) for k in FIELDS
+        k: str(values.get(k, DEFAULTS.get(k, ""))) for k in FIELDS
     }}
 
 def load_projects(path):
@@ -32,6 +42,7 @@ def load_projects(path):
             raise ValueError("專案設定格式錯誤")
         if not item["id"] or item["id"] in seen:
             raise ValueError("專案 ID 重複或空白")
+        item = {**DEFAULTS, **item}
         if any(not isinstance(item.get(k), str) for k in FIELDS):
             raise ValueError("專案欄位必須為文字")
         seen.add(item["id"])

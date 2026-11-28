@@ -8,7 +8,7 @@ import webbrowser
 from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay
 from ledger import Ledger
 from timing import POLL_INTERVAL, response_action
-from projects import FIELDS, load_projects, save_projects, new_project, binding_conflict
+from projects import FIELDS, load_projects, save_projects, new_project, binding_conflict, limits
 
 CONFIG = Path.home() / ".ci-autopilot.json"
 
@@ -37,6 +37,17 @@ class ProjectPanel:
             entry = ttk.Entry(frame, textvariable=var)
             entry.grid(row=row, column=1, sticky="ew", pady=5)
             self.entries.append(entry)
+        budget_frame = ttk.Frame(frame)
+        budget_frame.grid(row=8, column=1, sticky="e", pady=8)
+        for key, label in (("max_rounds", "續接上限"), ("max_failures", "連敗上限")):
+            ttk.Label(budget_frame, text=label).pack(side="left", padx=4)
+            var = tk.StringVar(value=config[key])
+            self.fields[key] = var
+            entry = ttk.Entry(budget_frame, textvariable=var, width=5)
+            entry.pack(side="left")
+            self.entries.append(entry)
+        self.reset_button = ttk.Button(budget_frame, text="重設計數", command=self.reset_budget)
+        self.reset_button.pack(side="left", padx=4)
         self.status = tk.StringVar(value="尚未開始監控")
         ttk.Label(frame, textvariable=self.status, wraplength=620).grid(
             row=4, column=0, columnspan=2, sticky="w", pady=12)
@@ -67,6 +78,7 @@ class ProjectPanel:
         for entry in self.entries:
             entry.configure(state="disabled" if locked else "normal")
         self.start_button.configure(state="disabled" if locked else "normal")
+        self.reset_button.configure(state="disabled" if locked else "normal")
         self.discover_button.configure(state="disabled" if locked or self.discovering else "normal")
 
     def discover(self):
@@ -125,6 +137,21 @@ class ProjectPanel:
             dialog.destroy()
         ttk.Button(panel, text="套用", command=apply).pack(anchor="e", pady=8)
 
+    def reset_budget(self):
+        if self.active:
+            return
+        cfg = self.config()
+        try:
+            ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
+            validate(cfg["repo"], cfg["branch"], ids, cfg["url"])
+            limits(cfg)
+            if not messagebox.askyesno("重設計數", "重設此綁定的續接及連敗計數？已處理的 CI 仍不會重複領取。"):
+                return
+            self.app.ledger.reset_budget(cfg)
+            self.status.set("已重設計數；歷史 CI 收據保留")
+        except Exception as exc:
+            messagebox.showerror("重設失敗", str(exc))
+
     def start(self):
         cfg = self.config()
         try:
@@ -134,8 +161,14 @@ class ProjectPanel:
                 [p.active for p in self.app.panels if p is not self and p.active], cfg
             ):
                 raise ValueError("其他執行中的專案已使用相同 Repository/Branch 或對話")
+            limits(cfg)
+            rounds, failures, reason = self.app.ledger.budget(cfg)
+            if reason:
+                self.stop()
+                self.status.set(reason + "；請檢查任務後重設計數或調整上限")
+                return
             self.app.save()
-        except (ValueError, OSError) as exc:
+        except Exception as exc:
             messagebox.showerror("設定錯誤", str(exc))
             return
         self.stop()
@@ -171,7 +204,11 @@ class ProjectPanel:
                     ready = False
                     summary += "；此 CI 已續接，等待新的執行"
                 if ready:
-                    self.events.put((generation, "ready", (summary + "；所有指定 CI 完成", key)))
+                    rounds, failures, reason = self.app.ledger.budget(cfg)
+                    if reason:
+                        self.events.put((generation, "error", reason))
+                        return
+                    self.events.put((generation, "ready", (summary + f"；所有指定 CI 完成；已續接 {rounds} 輪，連續非成功 {failures} 輪", key)))
                     return
                 self.events.put((generation, "poll", summary))
             except Exception as exc:
@@ -258,9 +295,10 @@ class ProjectPanel:
         if not self.active or key != self.ready_key:
             return
         try:
-            if not self.app.ledger.claim(self.active, key):
+            claimed, info = self.app.ledger.claim_guarded(self.active, key)
+            if not claimed:
                 self.stop()
-                self.status.set("此 CI 已續接，請等待新的執行")
+                self.status.set("已暫停：" + info)
                 return
         except Exception as exc:
             self.stop()
@@ -268,12 +306,16 @@ class ProjectPanel:
             return
         url = self.active["url"]
         self.ready_key = None
-        self.app.root.clipboard_clear()
-        self.app.root.clipboard_append("繼續下一步")
-        if webbrowser.open(url):
-            self.status.set("已複製訊息；請在指定對話確認並送出")
-        else:
-            self.status.set("已複製訊息；無法開啟瀏覽器，請自行開啟指定對話")
+        try:
+            self.app.root.clipboard_clear()
+            self.app.root.clipboard_append("繼續下一步")
+            if webbrowser.open(url):
+                self.status.set(info + "；已複製訊息，請確認並送出")
+            else:
+                self.status.set(info + "；已複製訊息，請自行開啟指定對話")
+        except Exception as exc:
+            self.stop()
+            self.status.set("已記錄 CI 續接，但剪貼簿或瀏覽器操作失敗；請手動續接：" + str(exc))
         self.app.refresh_tab(self)
 
     def apply_marker(self):
