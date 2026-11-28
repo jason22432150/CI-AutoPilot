@@ -7,6 +7,7 @@ from pathlib import Path
 import webbrowser
 from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay
 from ledger import Ledger
+from notifications import notify
 from timing import response_action
 from projects import FIELDS, load_projects, save_projects, new_project, binding_conflict, limits, monitor_options
 
@@ -59,6 +60,11 @@ class ProjectPanel:
             entry = ttk.Entry(options, textvariable=var, width=width)
             entry.pack(side="left", padx=3, fill="x", expand=key == "message")
             self.entries.append(entry)
+        self.fields["notifications"] = tk.StringVar(value=config["notifications"])
+        self.notice_check = ttk.Checkbutton(options, text="桌面通知",
+                                            variable=self.fields["notifications"],
+                                            onvalue="1", offvalue="0")
+        self.notice_check.pack(side="left", padx=4)
         self.status = tk.StringVar(value="尚未開始監控")
         ttk.Label(frame, textvariable=self.status, wraplength=620).grid(
             row=4, column=0, columnspan=2, sticky="w", pady=12)
@@ -116,7 +122,18 @@ class ProjectPanel:
             entry.configure(state="disabled" if locked else "normal")
         self.start_button.configure(state="disabled" if locked else "normal")
         self.reset_button.configure(state="disabled" if locked else "normal")
+        self.notice_check.configure(state="disabled" if locked else "normal")
         self.discover_button.configure(state="disabled" if locked or self.discovering else "normal")
+
+    def alert(self, title, body):
+        cfg = self.active or self.config()
+        if cfg.get("notifications") == "0":
+            return
+        self.app.root.bell()
+        name = cfg.get("repo") or "CI-AutoPilot"
+        # Never pass raw API errors, URLs or AI text to OS notifications.
+        threading.Thread(target=notify, args=(title, f"{name}：{body}"),
+                         daemon=True).start()
 
     def discover(self):
         if self.active or self.discovering:
@@ -303,11 +320,11 @@ class ProjectPanel:
                     continue
                 self.ready = True
                 self.next_button.configure(state="normal")
-                self.app.root.bell()
+                self.alert("CI 已全部完成", "請返回程式確認續接")
             elif kind == "error":
                 self.stop(phase="paused")
                 self.status.set("已暫停：" + text)
-                self.app.root.bell()
+                self.alert("監控已暫停", "請返回程式查看詳細原因")
             self.app.refresh_tab(self)
 
     def stop(self, record=True, phase="stopped"):
@@ -398,6 +415,10 @@ class ProjectPanel:
         if action == "stop":
             self.stop()
             self.status.set("已停止：" + (tag or "無法辨識 AI 狀態"))
+            if tag != "COMPLETED":
+                self.alert("任務需要確認", "AI 已要求停止或狀態無法辨識")
+            else:
+                self.alert("任務已完成", "已停止監控")
         elif action == "monitor":
             self.start()
         else:
@@ -417,6 +438,7 @@ class App:
         ttk.Button(toolbar, text="移除專案", command=self.remove).pack(side="left", padx=5)
         ttk.Button(toolbar, text="儲存設定", command=self.save_ui).pack(side="left")
         ttk.Button(toolbar, text="全部停止", command=self.stop_all).pack(side="right")
+        ttk.Button(toolbar, text="最小化", command=root.iconify).pack(side="right", padx=5)
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=8, pady=8)
         try:
@@ -478,6 +500,14 @@ class App:
         self.root.after(200, self.drain)
 
     def close(self):
+        if any(p.active for p in self.panels):
+            choice = messagebox.askyesnocancel("監控仍在進行",
+                "是：最小化並繼續監控\n否：結束程式\n取消：返回")
+            if choice is None:
+                return
+            if choice:
+                self.root.iconify()
+                return
         try:
             self.save()
         except OSError as exc:
