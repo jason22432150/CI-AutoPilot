@@ -1,6 +1,6 @@
 # CI-AutoPilot
 
-個人用 GitHub Actions 開發續接工具。Python 3.12 + Tkinter，無外部伺服器、無資料庫、無 Python 第三方執行期套件。
+個人用 GitHub Actions 開發續接工具。Python 3.12 + Tkinter，無外部伺服器或資料庫服務，無 Python 第三方執行期套件。
 
 ## 使用方式
 
@@ -15,7 +15,7 @@
 
 ## 限制
 
-相同 repo/branch 或 ChatGPT 對話只能有一個活躍任務，避免重複續接。完成通知後暫停輪詢；重新啟動會重新檢查目前 HEAD，未實作持久化去重或送出前即時重驗。只支援 branch HEAD 的 workflow runs，不支援 PR merge SHA 或跨 commit 的下游 workflow。條件式未觸發的指定 workflow 會一直等待。API 錯誤時暫停，避免錯誤觸發。
+相同 repo/branch 或 ChatGPT 對話只能有一個活躍任務，避免重複續接。完成通知後暫停輪詢；點擊續接前重新查詢 HEAD 與 CI，狀態變更即暫停。已領取的 CI 事件以本機 SQLite 收據保存（~/.ci-autopilot-receipts.sqlite3），重新啟動或不同程式實例也不重複領取；重新執行 Workflow 產生不同 attempt 時可再次通知。收據在複製前寫入，若後續剪貼簿或瀏覽器失敗，請自行手動續接，避免重複發送。第一次啟動仍會檢查當前 HEAD，即使 CI 已在啟動前完成。只支援 branch HEAD 的 workflow runs，不支援 PR merge SHA 或跨 commit 的下游 workflow。條件式未觸發的指定 workflow 會一直等待。API 錯誤時暫停，避免錯誤觸發。
 網頁模式只提供使用者確認的續接操作，不擷取網頁輸出、不自動送出訊息。後續另行整合官方 Agent 無人值守模式。
 尚未完成三平台實機測試與安裝包。
 

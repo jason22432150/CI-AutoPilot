@@ -5,7 +5,8 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
 import webbrowser
-from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP
+from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key
+from ledger import Ledger
 from projects import FIELDS, load_projects, save_projects, new_project, binding_conflict
 
 CONFIG = Path.home() / ".ci-autopilot.json"
@@ -18,6 +19,7 @@ class ProjectPanel:
         self.cancel = None
         self.generation = 0
         self.ready = False
+        self.ready_key = None
         self.active = None
         self.fields = {}
         self.entries = []
@@ -97,11 +99,14 @@ class ProjectPanel:
                 done = sum(r.get("status") == "completed" for r in selected)
                 summary = f"{sha[:8]}：{done}/{len(selected)} 次 CI 完成；指定 {len(ids)} 個 Workflow"
                 ready = gate.observe(sha, runs)
+                key = gate.announced if ready else None
+                if ready and self.app.ledger.contains(cfg, key):
+                    ready = False
+                    summary += "；此 CI 已續接，等待新的執行"
                 if ready:
-                    summary += "；所有指定 CI 完成"
-                self.events.put((generation, "ready" if ready else "poll", summary))
-                if ready:
+                    self.events.put((generation, "ready", (summary + "；所有指定 CI 完成", key)))
                     return
+                self.events.put((generation, "poll", summary))
             except Exception as exc:
                 self.events.put((generation, "error", str(exc)))
                 return
@@ -114,6 +119,11 @@ class ProjectPanel:
             except queue.Empty:
                 return
             if generation != self.generation:
+                continue
+            if kind == "ready":
+                text, self.ready_key = text
+            if kind == "verified":
+                self.finish_continue(text)
                 continue
             self.status.set(text)
             self.log.configure(state="normal")
@@ -136,6 +146,7 @@ class ProjectPanel:
             self.cancel.set()
         self.generation += 1
         self.ready = False
+        self.ready_key = None
         self.active = None
         self.set_locked(False)
         self.next_button.configure(state="disabled")
@@ -145,9 +156,36 @@ class ProjectPanel:
     def continue_chat(self):
         if not self.ready or not self.active:
             return
-        url = self.active["url"]
         self.ready = False
         self.next_button.configure(state="disabled")
+        self.status.set("重新確認目前 CI 狀態…")
+        threading.Thread(target=self.verify, args=(self.generation, dict(self.active),
+                         self.ready_key), daemon=True).start()
+
+    def verify(self, generation, cfg, key):
+        try:
+            ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
+            sha, runs = GitHub(get_token()).snapshot(cfg["repo"], cfg["branch"])
+            if completed_key(ids, sha, runs) != key:
+                raise RuntimeError("CI 狀態已變更，請重新啟動監控")
+            self.events.put((generation, "verified", key))
+        except Exception as exc:
+            self.events.put((generation, "error", str(exc)))
+
+    def finish_continue(self, key):
+        if not self.active or key != self.ready_key:
+            return
+        try:
+            if not self.app.ledger.claim(self.active, key):
+                self.stop()
+                self.status.set("此 CI 已續接，請等待新的執行")
+                return
+        except Exception as exc:
+            self.stop()
+            self.status.set("保存續接紀錄失敗：" + str(exc))
+            return
+        url = self.active["url"]
+        self.ready_key = None
         self.app.root.clipboard_clear()
         self.app.root.clipboard_append("繼續下一步")
         if webbrowser.open(url):
@@ -174,6 +212,7 @@ class App:
         root.title("CI-AutoPilot")
         root.geometry("760x510")
         self.panels = []
+        self.ledger = Ledger(Path.home() / ".ci-autopilot-receipts.sqlite3")
         toolbar = ttk.Frame(root, padding=8)
         toolbar.pack(fill="x")
         ttk.Button(toolbar, text="新增專案", command=self.add).pack(side="left")

@@ -89,15 +89,10 @@ class Gate:
     announced: tuple | None = None
 
     def observe(self, sha, runs):
-        selected = [r for r in runs if r.get("head_sha") == sha
-                    and r.get("workflow_id") in self.expected]
-        seen = {r["workflow_id"] for r in selected}
-        if seen != self.expected or any(r.get("status") != "completed"
-                                       or not r.get("conclusion") for r in selected):
+        key = completed_key(self.expected, sha, runs)
+        if key is None:
             self.candidate = None
             return False
-        key = (sha, tuple(sorted((r["id"], r.get("run_attempt", 1), r["conclusion"])
-                                 for r in selected)))
         if self.candidate != key:
             self.candidate = key
             return False
@@ -105,3 +100,14 @@ class Gate:
             return False
         self.announced = key
         return True
+
+def completed_key(expected, sha, runs):
+    """Stable event identity, or None if any expected workflow is missing or unfinished."""
+    selected = [r for r in runs if r.get("head_sha") == sha
+                and r.get("workflow_id") in expected]
+    if not expected or {r["workflow_id"] for r in selected} != expected:
+        return None
+    if any(r.get("status") != "completed" or not r.get("conclusion") for r in selected):
+        return None
+    return (sha, tuple(sorted((r["id"], r.get("run_attempt", 1), r["conclusion"])
+                              for r in selected)))
