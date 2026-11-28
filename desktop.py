@@ -7,6 +7,7 @@ from pathlib import Path
 import webbrowser
 from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay
 from ledger import Ledger
+from timing import POST_RESPONSE_DELAY, POLL_INTERVAL, wait_before_check, response_delay
 from projects import FIELDS, load_projects, save_projects, new_project, binding_conflict
 
 CONFIG = Path.home() / ".ci-autopilot.json"
@@ -49,7 +50,7 @@ class ProjectPanel:
         self.next_button = ttk.Button(buttons, text="複製繼續並開啟對話",
                                       command=self.continue_chat, state="disabled")
         self.next_button.pack(side="left")
-        ttk.Label(frame, text="貼上 AI 最後一行狀態標記（人工確認）").grid(
+        ttk.Label(frame, text="AI 回覆結束後貼上最後一行狀態標記（等待 5 分鐘）").grid(
             row=6, column=0, columnspan=2, sticky="w", pady=(16, 4))
         self.marker = ttk.Entry(frame)
         self.marker.grid(row=7, column=0, columnspan=2, sticky="ew")
@@ -124,7 +125,7 @@ class ProjectPanel:
             dialog.destroy()
         ttk.Button(panel, text="套用", command=apply).pack(anchor="e", pady=8)
 
-    def start(self):
+    def start(self, delay=0):
         cfg = self.config()
         try:
             ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
@@ -141,12 +142,21 @@ class ProjectPanel:
         self.active = cfg
         self.set_locked(True)
         self.cancel = threading.Event()
-        self.status.set("查詢 GitHub Actions…")
+        self.status.set(f"AI 回覆結束；等待 {delay} 秒後檢查 CI" if delay else "查詢 GitHub Actions…")
         self.app.refresh_tab(self)
         threading.Thread(target=self.worker,
-                         args=(self.generation, self.cancel, cfg, ids), daemon=True).start()
+                         args=(self.generation, self.cancel, cfg, ids, delay), daemon=True).start()
 
-    def worker(self, generation, cancel, cfg, ids):
+    def worker(self, generation, cancel, cfg, ids, delay=0):
+        if delay:
+            def report(seconds):
+                self.events.put((generation, "poll",
+                                 f"AI 回覆結束；{seconds // 60:02d}:{seconds % 60:02d} 後檢查 CI"))
+            if not wait_before_check(cancel, delay, report):
+                return
+        if cancel.is_set():
+            return
+        self.events.put((generation, "poll", "查詢 GitHub Actions…"))
         try:
             github = GitHub(get_token())
         except Exception as exc:
@@ -180,7 +190,7 @@ class ProjectPanel:
                 self.events.put((generation, "poll", f"暫時性錯誤：{exc}；{delay:.0f} 秒後重試 ({failures}/5)"))
                 cancel.wait(delay)
                 continue
-            cancel.wait(30)
+            cancel.wait(POLL_INTERVAL)
 
     def drain(self):
         while True:
@@ -275,14 +285,12 @@ class ProjectPanel:
     def apply_marker(self):
         tag = parse_status(self.marker.get())
         self.marker.delete(0, "end")
-        if tag in STOP or tag is None:
+        delay = response_delay(tag)
+        if delay is None:
             self.stop()
             self.status.set("已停止：" + (tag or "無法辨識 AI 狀態"))
-        elif tag == "WAIT_CI":
-            self.start()
         else:
-            self.stop()
-            self.status.set("AI 可繼續；請確認對話後手動續接")
+            self.start(delay=delay)
 
 class App:
     def __init__(self, root):
