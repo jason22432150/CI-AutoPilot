@@ -5,6 +5,10 @@ import re
 import subprocess
 import urllib.parse
 import urllib.request
+import urllib.error
+import time
+import socket
+from email.utils import parsedate_to_datetime
 from dataclasses import dataclass
 
 STOP = {"HUMAN_REQUIRED", "COMPLETED", "CONTEXT_LIMIT", "BLOCKED"}
@@ -46,6 +50,48 @@ def get_token():
         pass
     raise RuntimeError("請先 gh auth login，或設定 GH_TOKEN")
 
+class BranchMoved(RuntimeError):
+    pass
+
+def retry_delay(exc, attempt, now=None):
+    """Return retry delay in seconds, or None for permanent/long-limit errors."""
+    if attempt > 5:
+        return None
+    backoff = min(300, 15 * 2 ** (attempt - 1))
+    if isinstance(exc, urllib.error.HTTPError):
+        headers = exc.headers or {}
+        limited = exc.code == 429 or (exc.code == 403 and (
+            headers.get("X-RateLimit-Remaining") == "0" or headers.get("Retry-After")))
+        if not limited and exc.code not in (408, 500, 502, 503, 504):
+            return None
+        now = time.time() if now is None else now
+        waits = [backoff]
+        value = headers.get("Retry-After")
+        if value:
+            try:
+                waits.append(float(value))
+            except ValueError:
+                try:
+                    waits.append(parsedate_to_datetime(value).timestamp() - now)
+                except (ValueError, TypeError, OverflowError):
+                    pass
+        if headers.get("X-RateLimit-Remaining") == "0":
+            try:
+                waits.append(float(headers["X-RateLimit-Reset"]) - now + 1)
+            except (KeyError, ValueError, TypeError):
+                waits.append(60)
+        elif limited and not value:
+            waits.append(60)
+        delay = max(waits)
+        return delay if delay <= 3600 else None
+    if isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError, BranchMoved)):
+        # Certificate errors and other local TLS failures are not retried.
+        import ssl
+        if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, ssl.SSLError):
+            return None
+        return backoff
+    return None
+
 class GitHub:
     def __init__(self, token):
         self.token = token
@@ -63,6 +109,25 @@ class GitHub:
         with urllib.request.urlopen(request, timeout=15) as response:
             return json.load(response)
 
+    def discover(self, repo):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+            raise ValueError("Repository 格式必須為 owner/repo")
+        prefix = "/repos/" + repo
+        def collect(endpoint, key=None):
+            items = []
+            for page in range(1, 11):
+                data = self.get(prefix + endpoint, {"per_page": 100, "page": page})
+                batch = data[key] if key else data
+                items.extend(batch)
+                if len(batch) < 100:
+                    return items
+            raise RuntimeError("清單過多，請手動填寫分支與 Workflow ID")
+        branches = sorted({item["name"] for item in collect("/branches")})
+        workflows = [item for item in collect("/actions/workflows", "workflows")
+                     if item.get("state") == "active"]
+        workflows.sort(key=lambda item: (item["name"].casefold(), item["id"]))
+        return branches, workflows
+
     def snapshot(self, repo, branch):
         path = "/repos/" + repo
         ref = urllib.parse.quote(branch, safe="")
@@ -79,7 +144,7 @@ class GitHub:
             if page == 10:
                 raise RuntimeError("CI 結果過多，無法安全確認完整性")
         if self.get(path + "/branches/" + ref)["commit"]["sha"] != sha:
-            raise RuntimeError("分支更新中，下一輪重新查詢")
+            raise BranchMoved("分支更新中，下一輪重新查詢")
         return sha, runs
 
 @dataclass

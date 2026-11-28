@@ -5,7 +5,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
 import webbrowser
-from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key
+from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay
 from ledger import Ledger
 from projects import FIELDS, load_projects, save_projects, new_project, binding_conflict
 
@@ -21,6 +21,8 @@ class ProjectPanel:
         self.ready = False
         self.ready_key = None
         self.active = None
+        self.discovery_id = 0
+        self.discovering = False
         self.fields = {}
         self.entries = []
         frame = self.frame = ttk.Frame(app.tabs, padding=12)
@@ -41,6 +43,8 @@ class ProjectPanel:
         buttons.grid(row=5, column=0, columnspan=2, sticky="w")
         self.start_button = ttk.Button(buttons, text="開始監控", command=self.start)
         self.start_button.pack(side="left")
+        self.discover_button = ttk.Button(buttons, text="選擇分支與 CI", command=self.discover)
+        self.discover_button.pack(side="left", padx=4)
         ttk.Button(buttons, text="停止", command=self.stop).pack(side="left", padx=8)
         self.next_button = ttk.Button(buttons, text="複製繼續並開啟對話",
                                       command=self.continue_chat, state="disabled")
@@ -62,6 +66,63 @@ class ProjectPanel:
         for entry in self.entries:
             entry.configure(state="disabled" if locked else "normal")
         self.start_button.configure(state="disabled" if locked else "normal")
+        self.discover_button.configure(state="disabled" if locked or self.discovering else "normal")
+
+    def discover(self):
+        if self.active or self.discovering:
+            return
+        repo = self.config()["repo"]
+        self.discovery_id += 1
+        request_id = self.discovery_id
+        self.discovering = True
+        self.discover_button.configure(state="disabled")
+        self.status.set("查詢分支及 Workflow…")
+        def worker():
+            try:
+                data = GitHub(get_token()).discover(repo)
+                self.events.put((request_id, "discovered", (repo, data, None)))
+            except Exception as exc:
+                self.events.put((request_id, "discovered", (repo, None, str(exc))))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def show_discovery(self, repo, data, error):
+        if self.active or self.config()["repo"] != repo:
+            return
+        if error:
+            self.status.set("查詢失敗：" + error)
+            return
+        branches, workflows = data
+        self.status.set("請選擇分支及要等待的 Workflow")
+        dialog = tk.Toplevel(self.frame)
+        dialog.title("選擇 GitHub Actions")
+        dialog.transient(self.app.root)
+        dialog.grab_set()
+        dialog.geometry("620x420")
+        panel = ttk.Frame(dialog, padding=12)
+        panel.pack(fill="both", expand=True)
+        ttk.Label(panel, text="分支").pack(anchor="w")
+        branch = tk.StringVar(value=self.fields["branch"].get())
+        if branch.get() not in branches and branches:
+            branch.set(branches[0])
+        ttk.Combobox(panel, textvariable=branch, values=branches, state="readonly").pack(fill="x")
+        ttk.Label(panel, text="選取每次必須完成的 Workflow（可複選）").pack(anchor="w", pady=8)
+        box = tk.Listbox(panel, selectmode="multiple", exportselection=False)
+        box.pack(fill="both", expand=True)
+        selected = {x.strip() for x in self.fields["ids"].get().split(",")}
+        for i, item in enumerate(workflows):
+            box.insert("end", f"{item['name']} ({item['id']})")
+            if str(item["id"]) in selected:
+                box.selection_set(i)
+        def apply():
+            ids = [str(workflows[i]["id"]) for i in box.curselection()]
+            if not ids or branch.get() not in branches:
+                messagebox.showerror("未選取", "至少選取一個 Workflow 及有效分支", parent=dialog)
+                return
+            self.fields["branch"].set(branch.get())
+            self.fields["ids"].set(",".join(ids))
+            self.status.set("已套用分支與 Workflow")
+            dialog.destroy()
+        ttk.Button(panel, text="套用", command=apply).pack(anchor="e", pady=8)
 
     def start(self):
         cfg = self.config()
@@ -92,9 +153,11 @@ class ProjectPanel:
             self.events.put((generation, "error", str(exc)))
             return
         gate = Gate(ids)
+        failures = 0
         while not cancel.is_set():
             try:
                 sha, runs = github.snapshot(cfg["repo"], cfg["branch"])
+                failures = 0
                 selected = [r for r in runs if r.get("workflow_id") in ids]
                 done = sum(r.get("status") == "completed" for r in selected)
                 summary = f"{sha[:8]}：{done}/{len(selected)} 次 CI 完成；指定 {len(ids)} 個 Workflow"
@@ -108,8 +171,15 @@ class ProjectPanel:
                     return
                 self.events.put((generation, "poll", summary))
             except Exception as exc:
-                self.events.put((generation, "error", str(exc)))
-                return
+                gate.candidate = None
+                failures += 1
+                delay = retry_delay(exc, failures)
+                if delay is None:
+                    self.events.put((generation, "error", str(exc)))
+                    return
+                self.events.put((generation, "poll", f"暫時性錯誤：{exc}；{delay:.0f} 秒後重試 ({failures}/5)"))
+                cancel.wait(delay)
+                continue
             cancel.wait(30)
 
     def drain(self):
@@ -118,6 +188,12 @@ class ProjectPanel:
                 generation, kind, text = self.events.get_nowait()
             except queue.Empty:
                 return
+            if kind == "discovered":
+                if generation == self.discovery_id:
+                    self.discovering = False
+                    self.discover_button.configure(state="disabled" if self.active else "normal")
+                    self.show_discovery(*text)
+                continue
             if generation != self.generation:
                 continue
             if kind == "ready":
@@ -144,6 +220,8 @@ class ProjectPanel:
     def stop(self):
         if self.cancel:
             self.cancel.set()
+        self.discovery_id += 1
+        self.discovering = False
         self.generation += 1
         self.ready = False
         self.ready_key = None
