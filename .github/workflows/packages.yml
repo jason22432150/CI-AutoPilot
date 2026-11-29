@@ -8,6 +8,8 @@ on:
       - app_icon.py
       - tray_bridge.py
       - desktop.py
+      - autopilot.py
+      - ledger.py
       - agent_loop.py
       - agent_lock.py
       - agent_process.py

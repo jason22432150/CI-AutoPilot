@@ -133,3 +133,29 @@ class TestDesktopGUI(unittest.TestCase):
         self.app.handle_tray()
         self.assertIn("工作列", self.app.tray_status.get())
         self.assertFalse(self.errors)
+
+    def test_full_repo_url_and_blank_workflow(self):
+        panel = self.app.panels[0]
+        panel.fields["repo"].set("https://github.com/owner/repo")
+        panel.fields["ids"].set("")
+        with patch("desktop.messagebox.showerror") as error, patch("desktop.threading.Thread") as thread:
+            panel.start()
+            self.assertIn("選擇分支與 CI", error.call_args.args[1])
+            thread.assert_not_called()
+            panel.discover()
+            thread.return_value.start.assert_called_once()
+        self.assertEqual(panel.fields["repo"].get(), "owner/repo")
+        self.assertIsNone(panel.active)
+        self.assertFalse(self.errors)
+
+    def test_start_accepts_full_repo_url(self):
+        panel = self.app.panels[0]
+        panel.fields["repo"].set("https://github.com/owner/repo/actions")
+        panel.fields["ids"].set("1，2")
+        with patch("desktop.threading.Thread") as thread:
+            panel.start()
+            thread.return_value.start.assert_called_once()
+        self.assertEqual(panel.active["repo"], "owner/repo")
+        self.assertEqual(self.app.ledger.load_checkpoint(panel.active), "monitoring")
+        panel.stop()
+        self.assertFalse(self.errors)

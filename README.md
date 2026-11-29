@@ -101,3 +101,7 @@ Windows、Linux 主視窗可點「啟用系統匣」，使用 pystray / Pillow�
 ### Agent 跨程序隔離
 
 GUI 與 agent_loop.py 使用同一個本機鎖目錄 ~/.ci-autopilot-agent-locks，依 Repository/Branch、正規化工作區路徑及 Session 分別取得非阻塞 OS 檔案鎖。任務從等待 CI 至結束持有鎖；取得任一鎖失敗會停止並釋放已取得的鎖，程序結束時 OS 釋放，鎖檔不刪除。這是同帳號、同鎖目錄且遵守此協定的控制器之間的 advisory lock；不防止外部 Git/Codex 操作、其他帳號或不同機器，亦不涵蓋獨立單輪 codex_adapter.py。若 Agent 子程序在控制器崩潰後仍執行，仍需人工確認，原 Session running 狀態不會自動重播。
+
+### Alpha 實機回報修正
+
+GitHub 專案欄位接受 owner/repo、完整 HTTPS GitHub 專案首頁及 /actions 網址，正規化為 owner/repo。Workflow ID 可留空直到按「選擇分支與 CI」勾選；開始監控時若未選擇會顯示繁體中文操作提示，而非 Python int() 例外。手動輸入支援中英文逗號，拒絕空白項目、非正整數及不合法網址。ChatGPT 對話欄位仍需完整 https://chatgpt.com/c/... 或 https://chatgpt.com/g/.../c/...。不會自動猜測 Workflow 或改變監控範圍。

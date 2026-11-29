@@ -23,6 +23,33 @@ def parse_status(text):
     match = re.fullmatch(r"\[AUTO:([A-Z_]+)\]", lines[-1].strip())
     return match[1] if match and match[1] in TAGS else None
 
+def normalize_repo(value):
+    """Accept a repository name or its HTTPS GitHub page; never follow user URLs."""
+    value = value.strip()
+    if value.startswith("https://"):
+        parts = urllib.parse.urlsplit(value)
+        if parts.netloc.lower() != "github.com":
+            raise ValueError("請輸入 github.com 的專案網址")
+        # Accept the repo home or Actions page, not arbitrary URL paths.
+        match = re.fullmatch(r"/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:/actions)?/?", parts.path)
+        if not match:
+            raise ValueError("請輸入 GitHub 專案首頁或 Actions 網址")
+        value = match[1]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", value):
+        raise ValueError("請輸入 GitHub 專案網址或 owner/repo，例如 owner/project")
+    owner, name = value.split("/")
+    if owner in {".", ".."} or name in {".", ".."}:
+        raise ValueError("GitHub 專案名稱無效")
+    return value
+
+def parse_workflow_ids(value):
+    if not value.strip():
+        raise ValueError("尚未選擇 Workflow；請先按「選擇分支與 CI」，勾選至少一個 CI")
+    items = [item.strip() for item in value.replace("，", ",").split(",")]
+    if any(not re.fullmatch(r"[0-9]{1,20}", item) or int(item) <= 0 for item in items):
+        raise ValueError("Workflow ID 必須為正整數，以逗號分隔；也可按「選擇分支與 CI」")
+    return frozenset(int(item) for item in items)
+
 def valid_chat_url(url):
     try:
         u = urllib.parse.urlsplit(url)
@@ -32,8 +59,7 @@ def valid_chat_url(url):
         return False
 
 def validate(repo, branch, ids, url):
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
-        raise ValueError("Repository 格式必須為 owner/repo")
+    normalize_repo(repo)
     if not branch or not ids or any(i <= 0 for i in ids):
         raise ValueError("請填寫分支及至少一個正整數 Workflow ID")
     if not valid_chat_url(url):
@@ -121,9 +147,7 @@ class GitHub:
             return json.load(response)
 
     def discover(self, repo):
-        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
-            raise ValueError("Repository 格式必須為 owner/repo")
-        prefix = "/repos/" + repo
+        prefix = "/repos/" + normalize_repo(repo)
         def collect(endpoint, key=None):
             items = []
             for page in range(1, 11):
@@ -140,7 +164,7 @@ class GitHub:
         return branches, workflows
 
     def snapshot(self, repo, branch):
-        path = "/repos/" + repo
+        path = "/repos/" + normalize_repo(repo)
         ref = urllib.parse.quote(branch, safe="")
         sha = self.get(path + "/branches/" + ref)["commit"]["sha"]
         runs = []

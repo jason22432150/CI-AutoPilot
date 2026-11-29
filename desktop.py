@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
 import webbrowser
-from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay
+from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay, normalize_repo, parse_workflow_ids
 from ledger import Ledger
 from notifications import notify
 from app_icon import tk_icon
@@ -36,8 +36,8 @@ class ProjectPanel:
         self.entries = []
         frame = self.frame = ttk.Frame(app.tabs, padding=12)
         frame.columnconfigure(1, weight=1)
-        labels = [("repo", "GitHub owner/repo"), ("branch", "分支"),
-                  ("ids", "Workflow ID（逗號分隔）"), ("url", "ChatGPT 對話網址")]
+        labels = [("repo", "GitHub 專案網址／名稱"), ("branch", "分支"),
+                  ("ids", "Workflow ID（可按下方選擇）"), ("url", "ChatGPT 對話網址")]
         for row, (key, label) in enumerate(labels):
             ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=5)
             var = tk.StringVar(value=config[key])
@@ -99,7 +99,7 @@ class ProjectPanel:
         self.log = tk.Text(frame, height=5, state="disabled")
         self.log.grid(row=9, column=0, columnspan=2, sticky="nsew")
         frame.rowconfigure(9, weight=1)
-        self.restore_hint(config)
+        self.restore_hint(self.config())
 
     def agent_dialog(self):
         if self.active:
@@ -137,7 +137,8 @@ class ProjectPanel:
             return False
         cfg = {**self.config(), "_mode": "agent"}
         try:
-            ids = frozenset(int(x.strip()) for x in cfg["ids"].split(","))
+            cfg["repo"] = normalize_repo(cfg["repo"])
+            ids = parse_workflow_ids(cfg["ids"])
             max_turns, max_failures = limits(cfg)
             interval, message = monitor_options(cfg)
             if max_turns > 100 or max_failures > 100:
@@ -219,7 +220,7 @@ class ProjectPanel:
     def show_history(self):
         cfg = self.active or self.config()
         try:
-            ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
+            ids = parse_workflow_ids(cfg["ids"])
             validate(cfg["repo"], cfg["branch"], ids, cfg["url"])
             rows = self.app.ledger.history(cfg)
         except Exception as exc:
@@ -252,7 +253,7 @@ class ProjectPanel:
 
     def restore_hint(self, cfg):
         try:
-            ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
+            ids = parse_workflow_ids(cfg["ids"])
             validate(cfg["repo"], cfg["branch"], ids, cfg["url"])
         except (ValueError, TypeError):
             return
@@ -276,7 +277,13 @@ class ProjectPanel:
             self.app.ledger.checkpoint(self.active, phase)
 
     def config(self):
-        return {"id": self.id, **{k: self.fields[k].get().strip() for k in FIELDS}}
+        cfg = {"id": self.id, **{k: self.fields[k].get().strip() for k in FIELDS}}
+        # Keep incomplete/invalid draft text editable and saveable.
+        try:
+            cfg["repo"] = normalize_repo(cfg["repo"])
+        except ValueError:
+            pass
+        return cfg
 
     def set_locked(self, locked):
         for entry in self.entries:
@@ -303,7 +310,13 @@ class ProjectPanel:
     def discover(self):
         if self.active or self.discovering:
             return
-        repo = self.config()["repo"]
+        try:
+            repo = normalize_repo(self.config()["repo"])
+        except ValueError as exc:
+            messagebox.showerror("GitHub 專案設定", str(exc))
+            return
+        self.fields["repo"].set(repo)
+        self.app.refresh_tab(self)
         self.discovery_id += 1
         request_id = self.discovery_id
         self.discovering = True
@@ -361,7 +374,7 @@ class ProjectPanel:
             return
         cfg = self.config()
         try:
-            ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
+            ids = parse_workflow_ids(cfg["ids"])
             validate(cfg["repo"], cfg["branch"], ids, cfg["url"])
             limits(cfg)
             if not messagebox.askyesno("重設計數", "重設此綁定的續接及連敗計數？已處理的 CI 仍不會重複領取。"):
@@ -376,7 +389,8 @@ class ProjectPanel:
             return
         cfg = self.config()
         try:
-            ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
+            cfg["repo"] = normalize_repo(cfg["repo"])
+            ids = parse_workflow_ids(cfg["ids"])
             validate(cfg["repo"], cfg["branch"], ids, cfg["url"])
             if binding_conflict(
                 [p.active for p in self.app.panels if p is not self and p.active], cfg
@@ -519,7 +533,7 @@ class ProjectPanel:
                     self.checkpoint(phase)
                 else:
                     cfg = self.config()
-                    ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
+                    ids = parse_workflow_ids(cfg["ids"])
                     validate(cfg["repo"], cfg["branch"], ids, cfg["url"])
                     self.app.ledger.checkpoint(cfg, phase)
             except (ValueError, TypeError):
@@ -556,7 +570,7 @@ class ProjectPanel:
 
     def verify(self, generation, cfg, key):
         try:
-            ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
+            ids = parse_workflow_ids(cfg["ids"])
             sha, runs = GitHub(get_token()).snapshot(cfg["repo"], cfg["branch"])
             if completed_key(ids, sha, runs) != key:
                 raise RuntimeError("CI 狀態已變更，請重新啟動監控")

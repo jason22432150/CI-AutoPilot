@@ -2,6 +2,7 @@
 import json
 import os
 import tempfile
+import re
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,7 +13,10 @@ FIELDS = ("repo", "branch", "ids", "url", "max_rounds", "max_failures",
           "poll_interval", "message", "notifications", "agent_session", "agent_workspace", "agent_write")
 
 def monitor_options(config):
-    interval = int(config.get("poll_interval", DEFAULTS["poll_interval"]))
+    raw = config.get("poll_interval", DEFAULTS["poll_interval"])
+    if not re.fullmatch(r"[0-9]{1,5}", raw.strip()):
+        raise ValueError("監控間隔必須為整數秒數（15 至 300）")
+    interval = int(raw)
     message = config.get("message", DEFAULTS["message"]).strip()
     if not 15 <= interval <= 300:
         raise ValueError("監控間隔必須介於 15 至 300 秒")
@@ -25,7 +29,10 @@ def monitor_options(config):
 def limits(config):
     values = []
     for key in ("max_rounds", "max_failures"):
-        value = int(config.get(key, DEFAULTS[key]))
+        raw = config.get(key, DEFAULTS[key])
+        if not re.fullmatch(r"[0-9]{1,5}", raw.strip()):
+            raise ValueError("續接上限及連敗上限必須為正整數")
+        value = int(raw)
         if not 1 <= value <= 10000:
             raise ValueError("輪數及連續失敗上限必須介於 1 至 10000")
         values.append(value)

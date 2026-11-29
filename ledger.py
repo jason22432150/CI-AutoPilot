@@ -3,13 +3,14 @@ import json
 import sqlite3
 from urllib.parse import urlsplit
 from projects import limits
+from autopilot import normalize_repo, parse_workflow_ids
 
 PHASES = {"monitoring", "ready", "verifying", "awaiting_response", "stopped", "paused"}
 
 def binding(config):
     return json.dumps([
-        config["repo"].lower(), config["branch"],
-        sorted({int(i.strip()) for i in config["ids"].split(",")}),
+        normalize_repo(config["repo"]).lower(), config["branch"],
+        sorted(parse_workflow_ids(config["ids"])),
         urlsplit(config["url"]).path.rstrip("/").rsplit("/", 1)[-1].lower()
     ], separators=(",", ":"))
 
