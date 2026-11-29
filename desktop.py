@@ -10,6 +10,7 @@ import webbrowser
 from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay
 from ledger import Ledger
 from notifications import notify
+from app_icon import tk_icon
 from agent_loop import State, validate_binding, loop
 from codex_adapter import run_turn, find_codex, probe_codex
 from timing import response_action
@@ -608,6 +609,9 @@ class App:
         self.config_path = Path(config_path) if config_path is not None else CONFIG
         self.agent_path = Path(agent_path) if agent_path is not None else Path.home() / ".ci-autopilot-agent.sqlite3"
         root.title("CI-AutoPilot")
+        if sys.platform != "darwin":
+            self.icon = tk.PhotoImage(master=root, data=tk_icon())
+            root.iconphoto(True, self.icon)
         root.geometry("840x620")
         self.panels = []
         self.ledger = Ledger(ledger_path if ledger_path is not None else

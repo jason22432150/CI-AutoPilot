@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path
+from app_icon import write_assets
 
 ROOT = Path(__file__).resolve().parent
 
@@ -27,8 +28,9 @@ def build(expected):
     out.mkdir(exist_ok=True)
     args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
             "--onedir", "--name", "CI-AutoPilot"]
+    icon = write_assets(ROOT / "build" / "icons", sys.platform)
     if sys.platform in ("darwin", "win32"):
-        args.append("--windowed")
+        args.extend(["--windowed", "--icon", str(icon)])
     if sys.platform == "darwin":
         args.extend(["--osx-bundle-identifier", "io.github.jason22432150.ciautopilot"])
     subprocess.run(args + ["desktop.py"], cwd=ROOT, check=True)
@@ -41,6 +43,15 @@ def build(expected):
     else:
         executable = directory / "CI-AutoPilot"
     subprocess.run([str(executable), "--self-test"], check=True, timeout=60)
+    if sys.platform == "darwin":
+        import plistlib
+        with (directory / "Contents" / "Info.plist").open("rb") as handle:
+            metadata = plistlib.load(handle)
+        icon_name = metadata["CFBundleIconFile"]
+        if not (directory / "Contents" / "Resources" / icon_name).is_file():
+            raise RuntimeError("Missing macOS bundle icon")
+    elif sys.platform.startswith("linux"):
+        shutil.copyfile(icon, directory / "ci-autopilot.png")
     stem = out / f"CI-AutoPilot-{actual}"
     if sys.platform == "darwin":
         archive = stem.with_suffix(".zip")

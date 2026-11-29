@@ -89,3 +89,7 @@ GUI 與自動迴圈 CLI 在開始等待 CI 前驗證本機 Git 根目錄、origi
 Agent CLI 的中文輸出使用目前終端機編碼；舊式 CP1252 等無法表示中文時以 Unicode escape 保留內容，避免日誌輸出造成任務停止判斷例外。ASCII 狀態標記保持不變；UTF-8 終端機顯示原始繁體中文。GUI 不受此限制。新增 CP1252、UTF-8 及無 stdout 回歸測試，不依賴 CI 強制設定 UTF-8 掩蓋問題。
 
 終端機輸出回歸測試同時涵蓋 LF、CRLF 與平台預設換行，確認兩種換行皆能正確解析最終狀態標記，不強制改變使用者的終端機設定。
+
+### 應用程式圖示與 Alpha 驗收
+
+圖示由 app_icon.py 確定性生成，無第三方 runtime 依賴；macOS 使用 ICNS bundle、Windows 使用 ICO executable resource、Linux 封裝含 PNG 並設定 Tk 視窗圖示。Linux 不會自動安裝 desktop entry。實機外觀尚待驗收。見 [Alpha 驗收清單](docs/ALPHA-ACCEPTANCE.md)。
