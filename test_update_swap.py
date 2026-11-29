@@ -9,7 +9,9 @@ class TestOfflineSwap(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        # The production helper resolves the common parent before invoking
+        # callbacks; compare canonical paths so fault injection actually fires.
+        self.root = Path(self.tmp.name).resolve(strict=True)
         self.live = self.root / "CI-AutoPilot"
         self.stage = self.root / ".ci-autopilot-stage-test"
         self.live.mkdir()
@@ -78,3 +80,23 @@ class TestOfflineSwap(unittest.TestCase):
         with self.assertRaises(ValueError):
             replace_offline(self.live, other, self.check, assert_exclusive=lambda: None)
         self.assertEqual((self.live / "identity").read_text(), "old")
+
+    def test_parent_alias_still_triggers_postcheck_failure(self):
+        alias = self.root / "alias"
+        try:
+            alias.symlink_to(self.root, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("Directory symlink creation unavailable")
+        checked = []
+        def check(path):
+            checked.append(path)
+            if path == self.live:
+                raise RuntimeError("simulated postcheck failure")
+            self.check(path)
+        with self.assertRaisesRegex(RuntimeError, "simulated postcheck failure"):
+            replace_offline(alias / self.live.name, alias / self.stage.name, check,
+                            assert_exclusive=lambda: None)
+        self.assertEqual(checked, [self.stage, self.live])
+        self.assertEqual((self.live / "identity").read_text(), "old")
+        work, = self.root.glob(".ci-autopilot-swap-*")
+        self.assertEqual((work / "failed" / "identity").read_text(), "new")
