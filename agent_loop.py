@@ -11,6 +11,7 @@ from pathlib import Path
 from autopilot import GitHub, get_token, completed_key, retry_delay, STOP
 from codex_adapter import run_turn, find_codex, probe_codex
 from console_output import safe_print
+from agent_lock import agent_lock, lock_directory, AgentBusy
 
 def validate_binding(repo, branch, ids, workspace, session):
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
@@ -226,17 +227,22 @@ def main():
         executable = find_codex()
         safe_print("Codex CLI: " + probe_codex(executable))
         github = GitHub(get_token())
-        state = State(Path.home() / ".ci-autopilot-agent.sqlite3", args.session,
-                      dict(repo=args.repo.lower(), branch=args.branch, ids=sorted(ids),
-                           workspace=str(workspace), write=args.workspace_write, message=args.message))
-        cancel = threading.Event()
-        def agent():
-            validate_binding(args.repo, args.branch, ids, workspace, args.session)
-            return run_turn(workspace, args.session, args.message,
-                            workspace_write=args.workspace_write, cancel=cancel, executable=executable)
-        status = loop(state, lambda: github.snapshot(args.repo, args.branch), ids, agent,
-                      cancel, max_turns=args.max_turns, interval=args.interval,
-                      max_wait=args.max_wait, max_failures=args.max_failures)
+        state_path = Path.home() / ".ci-autopilot-agent.sqlite3"
+        with agent_lock(lock_directory(state_path), args.repo, args.branch, workspace, args.session):
+            state = State(state_path, args.session,
+                          dict(repo=args.repo.lower(), branch=args.branch, ids=sorted(ids),
+                               workspace=str(workspace), write=args.workspace_write, message=args.message))
+            cancel = threading.Event()
+            def agent():
+                validate_binding(args.repo, args.branch, ids, workspace, args.session)
+                return run_turn(workspace, args.session, args.message,
+                                workspace_write=args.workspace_write, cancel=cancel, executable=executable)
+            status = loop(state, lambda: github.snapshot(args.repo, args.branch), ids, agent,
+                          cancel, max_turns=args.max_turns, interval=args.interval,
+                          max_wait=args.max_wait, max_failures=args.max_failures)
+    except AgentBusy:
+        status = "HUMAN_REQUIRED"
+        safe_print("Agent binding is busy; stop the other CI-AutoPilot task first.")
     except (Exception, KeyboardInterrupt):
         status = "HUMAN_REQUIRED"
         safe_print("Stopped; verify repository, credentials, session, and local state before resuming.")

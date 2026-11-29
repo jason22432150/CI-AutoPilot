@@ -97,3 +97,7 @@ Agent CLI 的中文輸出使用目前終端機編碼；舊式 CP1252 等無法�
 ### 可選系統匣（Windows / Linux 實驗性）
 
 Windows、Linux 主視窗可點「啟用系統匣」，使用 pystray / Pillow；打包納入這些依賴，來源碼模式未安裝時安全退回最小化。Windows 預計支援開啟、全部停止及結束程式選單；Linux Xorg backend 僅預設開啟動作，部分桌面環境或 Wayland 不顯示圖示。macOS 保留 Dock 最小化，未整合原生 menu bar（Tk 與 Cocoa event loop 相容性尚待驗證）。不使用 withdraw 隱藏唯一視窗，工作列/Dock 仍能恢復。所有 tray callback 經 queue 交給 Tk 主執行緒，退出仍沿用 Agent 清理保護。系統匣不等於開機自啟或關機後常駐；原生外觀及實際桌面行為尚需實機驗收。相關文件：https://pystray.readthedocs.io/en/latest/faq.html
+
+### Agent 跨程序隔離
+
+GUI 與 agent_loop.py 使用同一個本機鎖目錄 ~/.ci-autopilot-agent-locks，依 Repository/Branch、正規化工作區路徑及 Session 分別取得非阻塞 OS 檔案鎖。任務從等待 CI 至結束持有鎖；取得任一鎖失敗會停止並釋放已取得的鎖，程序結束時 OS 釋放，鎖檔不刪除。這是同帳號、同鎖目錄且遵守此協定的控制器之間的 advisory lock；不防止外部 Git/Codex 操作、其他帳號或不同機器，亦不涵蓋獨立單輪 codex_adapter.py。若 Agent 子程序在控制器崩潰後仍執行，仍需人工確認，原 Session running 狀態不會自動重播。

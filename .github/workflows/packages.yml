@@ -9,6 +9,7 @@ on:
       - tray_bridge.py
       - desktop.py
       - agent_loop.py
+      - agent_lock.py
       - agent_process.py
       - console_output.py
       - codex_adapter.py

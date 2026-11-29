@@ -13,6 +13,7 @@ from notifications import notify
 from app_icon import tk_icon
 from tray_bridge import TrayBridge, supported as tray_supported
 from agent_loop import State, validate_binding, loop
+from agent_lock import agent_lock, lock_directory, AgentBusy
 from codex_adapter import run_turn, find_codex, probe_codex
 from timing import response_action
 from projects import FIELDS, load_projects, save_projects, new_project, binding_conflict, limits, monitor_options
@@ -187,23 +188,29 @@ class ProjectPanel:
             max_turns, max_failures = limits(cfg)
             write = cfg["agent_write"] == "1"
             session = cfg["agent_session"]
-            stage = "Session 持久化綁定"
-            state = State(self.app.agent_path, session,
-                          dict(repo=cfg["repo"].lower(), branch=cfg["branch"], ids=sorted(ids),
-                               workspace=str(workspace), write=write, message=message))
-            def agent():
-                validate_binding(cfg["repo"], cfg["branch"], ids, workspace, session)
-                report("執行 Codex 回合…")
-                result = run_turn(workspace, session, message, workspace_write=write,
-                                  cancel=cancel, executable=executable)
-                if result.status == "HUMAN_REQUIRED":
-                    report("Codex 需要確認；請在原 Session 檢查回覆、登入及權限")
-                return result
-            stage = "CI 查詢或 Agent 控制器"
-            report("等待指定 CI 或恢復 Session…")
-            status = loop(state, lambda: github.snapshot(cfg["repo"], cfg["branch"]),
-                          ids, agent, cancel, max_turns=max_turns, max_failures=max_failures,
-                          interval=interval, report=report)
+            stage = "跨程序 Agent 鎖定"
+            with agent_lock(lock_directory(self.app.agent_path), cfg["repo"], cfg["branch"], workspace, session):
+                if cancel.is_set():
+                    return
+                stage = "Session 持久化綁定"
+                state = State(self.app.agent_path, session,
+                              dict(repo=cfg["repo"].lower(), branch=cfg["branch"], ids=sorted(ids),
+                                   workspace=str(workspace), write=write, message=message))
+                def agent():
+                    validate_binding(cfg["repo"], cfg["branch"], ids, workspace, session)
+                    report("執行 Codex 回合…")
+                    result = run_turn(workspace, session, message, workspace_write=write,
+                                      cancel=cancel, executable=executable)
+                    if result.status == "HUMAN_REQUIRED":
+                        report("Codex 需要確認；請在原 Session 檢查回覆、登入及權限")
+                    return result
+                stage = "CI 查詢或 Agent 控制器"
+                report("等待指定 CI 或恢復 Session…")
+                status = loop(state, lambda: github.snapshot(cfg["repo"], cfg["branch"]),
+                              ids, agent, cancel, max_turns=max_turns, max_failures=max_failures,
+                              interval=interval, report=report)
+        except AgentBusy:
+            report("其他 CI-AutoPilot 程序正在使用此 Repository/Branch、Session 或工作區，或無法取得鎖定")
         except Exception:
             report("檢查失敗：" + stage + "；請確認對應設定後再啟動")
         finally:
