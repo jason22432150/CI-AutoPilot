@@ -57,3 +57,11 @@
 ### GUI integration tests
 
 一般 CI 新增真實 Tk 視窗測試：Linux 使用 Xvfb，macOS / Windows 使用 runner 桌面工作階段。驗證多專案視窗、總覽、CI 就緒、續接收據、停止標記、過期事件隔離及未確認回覆的恢復防護；使用暫存設定與 SQLite，模擬瀏覽器及背景 worker，不接觸真實帳號、GitHub 或 ChatGPT。一般 unittest 預設略過需圖形工作階段的測試；CI 明確設定 CI_AUTOPILOT_GUI_TEST=1 執行。已領取事件且尚未確認 AI 回覆時，直接開始監控會被阻擋；確認 WAIT_CI 後才恢復，或使用者明確停止任務。
+
+### Experimental Codex CLI adapter（獨立於 GUI）
+
+新增 codex_adapter.py：使用官方 Codex CLI 的非互動 exec/resume，僅針對指定本機 Git 工作區與明確 Session UUID 執行一輪。預設 preview，不呼叫 AI；加 --execute 才執行。預設 read-only sandbox，--workspace-write 為明確允許工作區寫入，非互動 approval never 不會自動核准升權；需要額外權限時應停止並人工處理。沿用 Codex 自身登入與配置，不收集瀏覽器 Cookie，不讀取或繼承 ChatGPT 網頁對話，不傳遞 GH_TOKEN/GITHUB_TOKEN 給子程序。已配置的 Codex 工具、憑證及權限仍須由使用者檢查；不可假設 sandbox 能約束所有外部工具。每輪有 timeout，逾時或失敗保守停止，應確認子程序及工作區。只解析成功程序產出的最終回覆最後一行。此 adapter 尚未接到 GUI 或 CI 自動迴圈，真實 Codex CLI 尚未驗收；CI 使用模擬子程序。
+
+例如 `python codex_adapter.py --workspace /path/to/repo --session SESSION_UUID` 只預覽，不執行模型；確認工作區及 Session 後才加 `--execute` 以呼叫一輪。需要可修改工作區時才加 `--workspace-write`。Windows 請使用原生 codex.exe，避免 shell wrapper。
+
+官方參考：https://developers.openai.com/blog/codex-as-a-platform
