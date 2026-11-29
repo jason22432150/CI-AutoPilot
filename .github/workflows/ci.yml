@@ -16,10 +16,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install runtime CA bundle
+        run: python -m pip install -r requirements.txt
       - name: Unit tests
         run: python -m unittest -v
       - name: Compile source
-        run: python -m py_compile autopilot.py desktop.py projects.py ledger.py timing.py notifications.py build_package.py codex_adapter.py agent_loop.py agent_process.py console_output.py app_icon.py tray_bridge.py agent_lock.py
+        run: python -m py_compile autopilot.py desktop.py projects.py ledger.py timing.py notifications.py build_package.py codex_adapter.py agent_loop.py agent_process.py console_output.py app_icon.py tray_bridge.py agent_lock.py github_tls.py
       - name: Install Linux virtual display
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb xauth tk

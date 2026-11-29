@@ -18,6 +18,8 @@ on:
       - projects.py
       - 'test_*.py'
       - requirements-build.txt
+      - requirements.txt
+      - github_tls.py
       - .github/workflows/packages.yml
     tags: ['v*']
 permissions:

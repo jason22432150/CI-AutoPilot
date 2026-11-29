@@ -11,6 +11,7 @@ from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, com
 from ledger import Ledger
 from notifications import notify
 from app_icon import tk_icon
+from github_tls import bundled_context, tls_self_test
 from tray_bridge import TrayBridge, supported as tray_supported
 from agent_loop import State, validate_binding, loop
 from agent_lock import agent_lock, lock_directory, AgentBusy
@@ -819,6 +820,9 @@ class App:
 
 def self_test():
     """Verify frozen runtime components without network, display or user files."""
+    context = bundled_context()
+    if not context.check_hostname or not context.get_ca_certs():
+        raise RuntimeError("Bundled TLS trust store unavailable")
     tcl = tk.Tcl()
     if not tcl.eval("info patchlevel"):
         raise RuntimeError("Tcl unavailable")
@@ -839,6 +843,8 @@ def self_test():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:
         sys.exit(self_test())
+    if sys.argv[1:] == ["--tls-self-test"]:
+        sys.exit(tls_self_test())
     root = tk.Tk()
     App(root)
     root.mainloop()

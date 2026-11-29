@@ -105,3 +105,7 @@ GUI 與 agent_loop.py 使用同一個本機鎖目錄 ~/.ci-autopilot-agent-locks
 ### Alpha 實機回報修正
 
 GitHub 專案欄位接受 owner/repo、完整 HTTPS GitHub 專案首頁及 /actions 網址，正規化為 owner/repo。Workflow ID 可留空直到按「選擇分支與 CI」勾選；開始監控時若未選擇會顯示繁體中文操作提示，而非 Python int() 例外。手動輸入支援中英文逗號，拒絕空白項目、非正整數及不合法網址。ChatGPT 對話欄位仍需完整 https://chatgpt.com/c/... 或 https://chatgpt.com/g/.../c/...。不會自動猜測 Workflow 或改變監控範圍。
+
+### HTTPS 憑證相容性（Alpha 實機回報修復）
+
+GitHub API 連線使用 Python 嚴格 TLS 憑證及主機名稱驗證。預設系統信任庫加上隨 App 封裝的 certifi 公開 CA 集合；如已明確設定 SSL_CERT_FILE/SSL_CERT_DIR，則遵守該設定，不額外加入 certifi。來源碼執行前需 `python -m pip install -r requirements.txt`，用於安裝固定版本的 CA 憑證庫（不修改系統憑證）。PyInstaller 明確收集 certifi 資料；封裝的 --self-test 驗證 CA 可讀，--tls-self-test 在各平台 Runner 實際向 GitHub API 發送不含 Token 的 HTTPS 請求，驗證公開 CA 連線；HTTP 403/429 只代表 TLS 完成，不代表 GitHub 授權成功。憑證錯誤停止，不重試或降級至不安全連線。自訂代理或企業 CA 仍需由使用者核實並信任正確 CA；不得停用憑證驗證。

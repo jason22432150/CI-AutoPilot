@@ -27,7 +27,7 @@ def build(expected):
     out = ROOT / "packages"
     out.mkdir(exist_ok=True)
     args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
-            "--onedir", "--name", "CI-AutoPilot"]
+            "--onedir", "--name", "CI-AutoPilot", "--collect-data", "certifi"]
     icon = write_assets(ROOT / "build" / "icons", sys.platform)
     if sys.platform in ("darwin", "win32"):
         args.extend(["--windowed", "--icon", str(icon)])
@@ -47,6 +47,7 @@ def build(expected):
     else:
         executable = directory / "CI-AutoPilot"
     subprocess.run([str(executable), "--self-test"], check=True, timeout=60)
+    subprocess.run([str(executable), "--tls-self-test"], check=True, timeout=45)
     if sys.platform == "darwin":
         import plistlib
         with (directory / "Contents" / "Info.plist").open("rb") as handle:

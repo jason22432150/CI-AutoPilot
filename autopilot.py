@@ -10,6 +10,8 @@ import urllib.request
 import urllib.error
 import time
 import socket
+import ssl
+from github_tls import github_context
 from email.utils import parsedate_to_datetime
 from dataclasses import dataclass
 
@@ -132,6 +134,7 @@ def retry_delay(exc, attempt, now=None):
 class GitHub:
     def __init__(self, token):
         self.token = token
+        self._context = None
 
     def get(self, path, params=None):
         url = "https://api.github.com" + path
@@ -143,8 +146,19 @@ class GitHub:
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "CI-AutoPilot"
         })
-        with urllib.request.urlopen(request, timeout=15) as response:
-            return json.load(response)
+        if self._context is None:
+            self._context = github_context()
+        try:
+            with urllib.request.urlopen(request, timeout=15, context=self._context) as response:
+                return json.load(response)
+        except urllib.error.URLError as exc:
+            if isinstance(exc.reason, ssl.SSLCertVerificationError):
+                raise RuntimeError("GitHub HTTPS 憑證驗證失敗；請檢查系統日期、網路代理或受信任 CA 設定。"
+                                   "程式未停用憑證驗證。") from None
+            raise
+        except ssl.SSLCertVerificationError:
+            raise RuntimeError("GitHub HTTPS 憑證驗證失敗；請檢查系統日期、網路代理或受信任 CA 設定。"
+                               "程式未停用憑證驗證。") from None
 
     def discover(self, repo):
         prefix = "/repos/" + normalize_repo(repo)
