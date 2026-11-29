@@ -20,6 +20,7 @@ on:
       - requirements-build.txt
       - requirements.txt
       - github_tls.py
+      - version_info.py
       - .github/workflows/packages.yml
     tags: ['v*']
 permissions:

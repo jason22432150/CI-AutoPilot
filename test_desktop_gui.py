@@ -223,3 +223,20 @@ class TestDesktopGUI(unittest.TestCase):
         panel.drain()
         self.assertEqual(panel.workflow_label.get(), "Rust backend CI")
         self.assertFalse(self.errors)
+
+    def test_update_button_state_and_explicit_open(self):
+        with patch("desktop.threading.Thread") as thread:
+            self.app.start_update_check()
+            self.app.start_update_check()
+            thread.assert_called_once()
+        self.assertTrue(self.app.update_button.instate(["disabled"]))
+        self.assertTrue(self.app.download_button.instate(["disabled"]))
+        url = "https://github.com/jason22432150/CI-AutoPilot/actions/runs/20/artifacts/45"
+        self.app.update_events.put(("可用 Alpha 建置", url))
+        self.app.drain_update()
+        self.assertFalse(self.app.update_button.instate(["disabled"]))
+        self.assertFalse(self.app.download_button.instate(["disabled"]))
+        with patch("desktop.webbrowser.open") as browser:
+            self.app.open_update()
+            browser.assert_called_once_with(url)
+        self.assertFalse(self.errors)

@@ -8,6 +8,7 @@ import sys
 import tarfile
 from pathlib import Path
 from app_icon import write_assets
+from version_info import write_build_info
 
 ROOT = Path(__file__).resolve().parent
 
@@ -28,6 +29,8 @@ def build(expected):
     out.mkdir(exist_ok=True)
     args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
             "--onedir", "--name", "CI-AutoPilot", "--collect-data", "certifi"]
+    metadata = write_build_info(ROOT, actual)
+    args.extend(["--add-data", str(metadata.relative_to(ROOT)) + ":."])
     icon = write_assets(ROOT / "build" / "icons", sys.platform)
     if sys.platform in ("darwin", "win32"):
         args.extend(["--windowed", "--icon", str(icon)])

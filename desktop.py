@@ -12,6 +12,7 @@ from ledger import Ledger
 from notifications import notify
 from app_icon import tk_icon
 from github_tls import bundled_context, tls_self_test
+from version_info import read_build_info, build_label, check_update
 from tray_bridge import TrayBridge, supported as tray_supported
 from agent_loop import State, validate_binding, loop
 from agent_lock import agent_lock, lock_directory, AgentBusy
@@ -724,7 +725,11 @@ class App:
         self.root = root
         self.config_path = Path(config_path) if config_path is not None else CONFIG
         self.agent_path = Path(agent_path) if agent_path is not None else Path.home() / ".ci-autopilot-agent.sqlite3"
-        root.title("CI-AutoPilot")
+        self.build_info = read_build_info()
+        self.update_events = queue.Queue()
+        self.update_pending = False
+        self.update_url = None
+        root.title("CI-AutoPilot · " + build_label(self.build_info))
         # Some native themes (notably Aqua) do not honor custom colors.
         # The explicit disabled label remains visible in those themes.
         ttk.Style(root).map("Action.TButton", foreground=[("disabled", "#858585")])
@@ -752,6 +757,14 @@ class App:
         ttk.Label(summary_bar, textvariable=self.overview).pack(side="left")
         ttk.Label(summary_bar, textvariable=self.tray_status).pack(side="left", padx=8)
         ttk.Button(summary_bar, text="專案總覽", command=self.show_overview).pack(side="right")
+        version_bar = ttk.Frame(root, padding=(8, 3))
+        version_bar.pack(fill="x")
+        self.update_status = tk.StringVar(value=build_label(self.build_info))
+        ttk.Label(version_bar, textvariable=self.update_status, wraplength=490).pack(side="left", fill="x", expand=True)
+        self.update_button = ActionButton(version_bar, text="檢查更新", command=self.start_update_check)
+        self.update_button.pack(side="right", padx=4)
+        self.download_button = ActionButton(version_bar, text="開啟下載頁", command=self.open_update, state="disabled")
+        self.download_button.pack(side="right")
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=8, pady=8)
         try:
@@ -764,6 +777,38 @@ class App:
             self.add(config)
         root.after(200, self.drain)
         root.protocol("WM_DELETE_WINDOW", self.close)
+
+    def start_update_check(self):
+        if self.update_pending:
+            return
+        self.update_pending = True
+        self.update_url = None
+        self.download_button.set_enabled(False)
+        self.update_button.set_enabled(False)
+        self.update_status.set("檢查 Alpha 建置及 CI…")
+        info = dict(self.build_info)
+        def worker():
+            try:
+                result = check_update(GitHub(get_token()), info)
+            except Exception:
+                result = ("更新查詢失敗；請確認 GitHub 授權、網路及 API 限額", None)
+            self.update_events.put(result)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def drain_update(self):
+        try:
+            message, url = self.update_events.get_nowait()
+        except queue.Empty:
+            return
+        self.update_pending = False
+        self.update_url = url
+        self.update_status.set(message)
+        self.update_button.set_enabled(True)
+        self.download_button.set_enabled(url is not None)
+
+    def open_update(self):
+        if self.update_url:
+            webbrowser.open(self.update_url)
 
     def add(self, config=None):
         panel = ProjectPanel(self, config or new_project())
@@ -882,6 +927,7 @@ class App:
                     return
             except tk.TclError:
                 return
+        self.drain_update()
         for p in self.panels:
             p.drain()
         active = sum(p.active is not None for p in self.panels)
@@ -916,6 +962,7 @@ class App:
 
 def self_test():
     """Verify frozen runtime components without network, display or user files."""
+    read_build_info()
     context = bundled_context()
     if not context.check_hostname or not context.get_ca_certs():
         raise RuntimeError("Bundled TLS trust store unavailable")

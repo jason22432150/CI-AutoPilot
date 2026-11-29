@@ -121,3 +121,7 @@ GitHub API 連線使用 Python 嚴格 TLS 憑證及主機名稱驗證。預設�
 ### Workflow 名稱與分支提示
 
 主畫面顯示選定 Workflow 名稱（從選擇視窗或目前 SHA 的 Run 名稱取得；只保存在本次應用程式執行期間，重啟後重新取得）。選擇分支與 CI 時額外查詢 repository 最近最多 100 筆 Actions Run，顯示各 Workflow 最近出現的最多兩個分支，並即時提示目前選取分支是否出現在樣本中。資料不足或查詢失敗只顯示提醒，不阻止合法的分支選擇，不推斷 Workflow 的觸發規則，也不自動變更監控設定。
+
+### Alpha 版本識別及手動更新檢查
+
+App 標題顯示 0.1.0-alpha、建置 Commit（CI checkout SHA）及平台。CI 打包會驗證 GITHUB_SHA 與 Git HEAD 一致並嵌入版本資訊；本機或來源碼執行顯示 Commit 未知，不假稱正式建置。按「檢查更新」才透過原有 GitHub 讀取授權查詢本專案 main HEAD、兩個 Workflow 最新匹配 Run 及對應平台未過期 Artifact；已知本機 Commit 時確認 main 為其後代，並在推薦前再次確認 HEAD。若目前 main 未通過兩個 Workflow（例如文件更新不觸發打包），不推薦較舊封裝。查詢不修改設定、不自動下載、不自動安裝、不啟動程式；使用者明確點「開啟下載頁」才開啟 GitHub。此為 Alpha CI 建置檢查，非正式 Release 自動更新器，仍需實機驗收。
