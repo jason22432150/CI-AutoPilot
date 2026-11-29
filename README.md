@@ -75,3 +75,7 @@ agent_loop.py 串接指定 GitHub branch HEAD、Workflow ID 與 Codex Session UU
 ### Agent 停止及連敗保護
 
 Agent CLI 預設最多連續 5 次非成功 CI 續接（--max-failures 可設 1–100），達上限後阻止下一輪；成功/neutral/skipped 組合重設計數，CONTINUE 無新 CI 時不累計。計數與 Session 保留權在同一 SQLite 交易寫入，舊 Session 從零開始累計。CI 二次確認後若重新驗證不一致，停止而非無限重試。新增可取消的子程序執行：POSIX 使用獨立 process group，Windows 嘗試 taskkill /T /F 並直接終止子程序；逾時或 Ctrl-C 也執行清理。無法保證已脫離 process group、遠端服務或外部工具停止；取消後應檢查工作區，不自動重播。GUI 尚未連接取消事件。測試使用本機 Python 子程序，並非真實 Codex 驗收。
+
+### Codex GUI（實驗性）
+
+每個專案分頁新增「Codex Agent 設定／啟動」，可選擇本機 Git 根目錄、指定 Session UUID 及 workspace-write（預設唯讀）。獨立於網頁手動續接按鈕；不需要 ChatGPT 網頁網址。使用專案既有 Workflow、輪詢、續接文字與輪數/連敗設定（Agent 上限各 100）。啟動需明確確認，設定保存於本機；不自動重啟。執行時鎖定設定及網頁狀態輸入，停止先取消並等待背景程序結束，期間不可移除分頁或直接退出。與 CLI 共用 Agent SQLite 狀態；同一 GUI 內阻止同 repo/branch、Agent Session 或工作區重複啟動，不保證不同應用程式實例的不同 Session 工作區隔離。Agent 需要本機 Git、原生 Codex CLI 已安裝且登入；GUI 打包包含 Adapter，不包含 Codex CLI。真實 Codex 執行、權限與跨平台實機仍待驗收；既有 ChatGPT 網頁對話不會被接管。

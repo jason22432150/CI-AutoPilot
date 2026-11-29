@@ -4,12 +4,14 @@ import sys
 import sqlite3
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
 import webbrowser
 from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay
 from ledger import Ledger
 from notifications import notify
+from agent_loop import State, validate_binding, loop
+from codex_adapter import run_turn
 from timing import response_action
 from projects import FIELDS, load_projects, save_projects, new_project, binding_conflict, limits, monitor_options
 
@@ -62,6 +64,8 @@ class ProjectPanel:
             entry = ttk.Entry(options, textvariable=var, width=width)
             entry.pack(side="left", padx=3, fill="x", expand=key == "message")
             self.entries.append(entry)
+        for key in ("agent_session", "agent_workspace", "agent_write"):
+            self.fields[key] = tk.StringVar(value=config[key])
         self.fields["notifications"] = tk.StringVar(value=config["notifications"])
         self.notice_check = ttk.Checkbutton(options, text="桌面通知",
                                             variable=self.fields["notifications"],
@@ -87,10 +91,106 @@ class ProjectPanel:
         self.marker.grid(row=7, column=0, columnspan=2, sticky="ew")
         self.marker_button = ttk.Button(frame, text="確認 AI 狀態", command=self.apply_marker)
         self.marker_button.grid(row=8, column=0, sticky="w", pady=8)
+        self.agent_button = ttk.Button(frame, text="Codex Agent 設定／啟動", command=self.agent_dialog)
+        self.agent_button.grid(row=11, column=0, columnspan=2, sticky="w", pady=4)
         self.log = tk.Text(frame, height=5, state="disabled")
         self.log.grid(row=9, column=0, columnspan=2, sticky="nsew")
         frame.rowconfigure(9, weight=1)
         self.restore_hint(config)
+
+    def agent_dialog(self):
+        if self.active:
+            return
+        dialog = tk.Toplevel(self.frame)
+        dialog.title("Codex Agent（獨立工作階段）")
+        dialog.transient(self.app.root)
+        dialog.grab_set()
+        panel = ttk.Frame(dialog, padding=12)
+        panel.pack(fill="both", expand=True)
+        ttk.Label(panel, text="不會接管 ChatGPT 網頁。使用已登入的本機 Codex CLI。").pack(anchor="w")
+        variables = {key: tk.StringVar(value=self.fields[key].get())
+                     for key in ("agent_session", "agent_workspace", "agent_write")}
+        ttk.Label(panel, text="Codex Session UUID").pack(anchor="w", pady=(10, 0))
+        ttk.Entry(panel, textvariable=variables["agent_session"], width=56).pack(fill="x")
+        ttk.Label(panel, text="本機 Git Repository 根目錄").pack(anchor="w", pady=(10, 0))
+        ttk.Entry(panel, textvariable=variables["agent_workspace"], width=56).pack(fill="x")
+        def choose():
+            path = filedialog.askdirectory(parent=dialog)
+            if path:
+                variables["agent_workspace"].set(path)
+        ttk.Button(panel, text="選擇目錄", command=choose).pack(anchor="w")
+        ttk.Checkbutton(panel, text="允許 Codex workspace-write（預設唯讀）",
+                        variable=variables["agent_write"], onvalue="1", offvalue="0").pack(anchor="w", pady=8)
+        ttk.Label(panel, text="使用專案的 CI、輪數、連敗、間隔及續接文字設定；Agent 輪數與連敗上限為 100。", wraplength=520).pack(anchor="w")
+        def launch():
+            for key, value in variables.items():
+                self.fields[key].set(value.get().strip())
+            if self.start_agent():
+                dialog.destroy()
+        ttk.Button(panel, text="確認並啟動 Agent", command=launch).pack(anchor="e", pady=8)
+
+    def start_agent(self):
+        if self.active:
+            return False
+        cfg = {**self.config(), "_mode": "agent"}
+        try:
+            ids = frozenset(int(x.strip()) for x in cfg["ids"].split(","))
+            max_turns, max_failures = limits(cfg)
+            interval, message = monitor_options(cfg)
+            if max_turns > 100 or max_failures > 100:
+                raise ValueError("Agent 輪數及連敗上限必須介於 1 至 100")
+            if not cfg["agent_session"] or not cfg["agent_workspace"] or cfg["agent_write"] not in {"0", "1"}:
+                raise ValueError("請填寫 Session UUID 及本機工作區")
+            if binding_conflict([p.active for p in self.app.panels if p is not self and p.active], cfg):
+                raise ValueError("Repository / Branch、Session 或工作區已在使用中")
+            if not messagebox.askyesno("啟動 Codex Agent",
+                    "將在指定 Session 自動執行多輪任務，可能消耗 AI 額度。"
+                    "請確認本機 Codex 的權限、工具及工作區；確定啟動？"):
+                return False
+            self.app.save()
+        except Exception as exc:
+            messagebox.showerror("Agent 設定錯誤", str(exc))
+            return False
+        self.stop(record=False)
+        self.active = cfg
+        self.cancel = threading.Event()
+        self.set_locked(True)
+        self.status.set("Agent：驗證本機工作區與 GitHub 綁定…")
+        self.app.refresh_tab(self)
+        threading.Thread(target=self.agent_worker,
+                         args=(self.generation, self.cancel, cfg, ids),
+                         daemon=False).start()
+        return True
+
+    def agent_worker(self, generation, cancel, cfg, ids):
+        status = "HUMAN_REQUIRED"
+        try:
+            workspace = validate_binding(cfg["repo"], cfg["branch"], ids,
+                                         cfg["agent_workspace"], cfg["agent_session"])
+            if cancel.is_set():
+                return
+            github = GitHub(get_token())
+            interval, message = monitor_options(cfg)
+            max_turns, max_failures = limits(cfg)
+            write = cfg["agent_write"] == "1"
+            session = cfg["agent_session"]
+            state = State(self.app.agent_path, session,
+                          dict(repo=cfg["repo"].lower(), branch=cfg["branch"], ids=sorted(ids),
+                               workspace=str(workspace), write=write, message=message))
+            def report(value):
+                self.events.put((generation, "poll", "Agent：" + value))
+            def agent():
+                validate_binding(cfg["repo"], cfg["branch"], ids, workspace, session)
+                report("執行 Codex 回合…")
+                return run_turn(workspace, session, message, workspace_write=write, cancel=cancel)
+            report("等待指定 CI 或恢復 Session…")
+            status = loop(state, lambda: github.snapshot(cfg["repo"], cfg["branch"]),
+                          ids, agent, cancel, max_turns=max_turns, max_failures=max_failures,
+                          interval=interval, report=report)
+        except Exception:
+            self.events.put((generation, "poll", "Agent 驗證或執行失敗；請檢查本機 Git、Codex、GitHub 授權與 Session 狀態"))
+        finally:
+            self.events.put((generation, "agent_done", status))
 
     def show_history(self):
         cfg = self.active or self.config()
@@ -160,6 +260,10 @@ class ProjectPanel:
         self.start_button.configure(state="disabled" if locked else "normal")
         self.reset_button.configure(state="disabled" if locked else "normal")
         self.notice_check.configure(state="disabled" if locked else "normal")
+        self.agent_button.configure(state="disabled" if locked else "normal")
+        agent_active = bool(self.active and self.active.get("_mode") == "agent")
+        self.marker.configure(state="disabled" if agent_active else "normal")
+        self.marker_button.configure(state="disabled" if agent_active else "normal")
         self.discover_button.configure(state="disabled" if locked or self.discovering else "normal")
 
     def alert(self, title, body):
@@ -244,6 +348,8 @@ class ProjectPanel:
             messagebox.showerror("重設失敗", str(exc))
 
     def start(self, confirmed_response=False):
+        if self.active and self.active.get("_mode") == "agent":
+            return
         cfg = self.config()
         try:
             ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
@@ -340,6 +446,12 @@ class ProjectPanel:
                 continue
             if generation != self.generation:
                 continue
+            if kind == "agent_done":
+                cancelled = self.cancel is not None and self.cancel.is_set()
+                self.stop(record=False, agent_finished=True)
+                self.status.set("Agent 已停止：" + ("使用者取消" if cancelled else text))
+                self.alert("Agent 已停止", "請返回程式確認任務狀態")
+                continue
             if kind == "ready":
                 text, self.ready_key = text
             if kind == "verified":
@@ -368,7 +480,14 @@ class ProjectPanel:
                 self.alert("監控已暫停", "請返回程式查看詳細原因")
             self.app.refresh_tab(self)
 
-    def stop(self, record=True, phase="stopped"):
+    def stop(self, record=True, phase="stopped", agent_finished=False):
+        if self.active and self.active.get("_mode") == "agent" and not agent_finished:
+            if self.cancel:
+                self.cancel.set()
+            self.status.set("Agent 停止中；等待背景程序清理…")
+            return
+        if self.active and self.active.get("_mode") == "agent":
+            record = False
         error = None
         if record:
             try:
@@ -450,6 +569,8 @@ class ProjectPanel:
         self.app.refresh_tab(self)
 
     def apply_marker(self):
+        if self.active and self.active.get("_mode") == "agent":
+            return
         tag = parse_status(self.marker.get())
         self.marker.delete(0, "end")
         action = response_action(tag)
@@ -467,11 +588,12 @@ class ProjectPanel:
             self.status.set("AI 表示可直接續接；若無新 CI，請在指定對話手動繼續。若有新 CI，請開始監控。")
 
 class App:
-    def __init__(self, root, config_path=None, ledger_path=None):
+    def __init__(self, root, config_path=None, ledger_path=None, agent_path=None):
         self.root = root
         self.config_path = Path(config_path) if config_path is not None else CONFIG
+        self.agent_path = Path(agent_path) if agent_path is not None else Path.home() / ".ci-autopilot-agent.sqlite3"
         root.title("CI-AutoPilot")
-        root.geometry("800x580")
+        root.geometry("840x620")
         self.panels = []
         self.ledger = Ledger(ledger_path if ledger_path is not None else
                              Path.home() / ".ci-autopilot-receipts.sqlite3")
@@ -558,6 +680,10 @@ class App:
         panel = next((p for p in self.panels if str(p.frame) == selected), None)
         if not panel or not messagebox.askyesno("移除專案", "停止監控並移除此專案？"):
             return
+        if panel.active and panel.active.get("_mode") == "agent":
+            panel.stop()
+            messagebox.showinfo("Agent 停止中", "請等待 Agent 停止後再移除分頁。")
+            return
         panel.stop()
         self.panels.remove(panel)
         self.tabs.forget(panel.frame)
@@ -598,6 +724,12 @@ class App:
             if choice:
                 self.root.iconify()
                 return
+        if any(p.active and p.active.get("_mode") == "agent" for p in self.panels):
+            for p in self.panels:
+                if p.active and p.active.get("_mode") == "agent":
+                    p.stop()
+            messagebox.showinfo("Agent 停止中", "請等待 Agent 停止完成後再結束程式。")
+            return
         try:
             self.save()
         except OSError as exc:

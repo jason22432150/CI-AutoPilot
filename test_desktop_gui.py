@@ -24,7 +24,8 @@ class TestDesktopGUI(unittest.TestCase):
         self.addCleanup(self.destroy_root)
         self.errors = []
         self.root.report_callback_exception = lambda *args: self.errors.append(args)
-        self.app = App(self.root, self.config_path, self.ledger_path)
+        self.app = App(self.root, self.config_path, self.ledger_path,
+                       Path(self.tmp.name) / "agent.sqlite")
         self.root.update()
 
     def destroy_root(self):
@@ -88,3 +89,32 @@ class TestDesktopGUI(unittest.TestCase):
         panel.drain()
         self.assertFalse(panel.ready)
         self.assertFalse(self.errors)
+
+    def test_agent_start_stop_and_lock(self):
+        panel = self.app.panels[0]
+        panel.fields["agent_session"].set("0199a213-81c0-7800-8aa1-bbab2a035a53")
+        panel.fields["agent_workspace"].set(str(Path(self.tmp.name)))
+        with patch("desktop.messagebox.askyesno", return_value=True), patch("desktop.threading.Thread") as thread:
+            self.assertTrue(panel.start_agent())
+            thread.return_value.start.assert_called_once()
+        self.assertEqual(panel.active["_mode"], "agent")
+        panel.stop()
+        self.assertTrue(panel.cancel.is_set())
+        self.assertIsNotNone(panel.active)
+        panel.events.put((panel.generation, "agent_done", "HUMAN_REQUIRED"))
+        panel.drain()
+        self.assertIsNone(panel.active)
+        self.assertEqual(str(panel.marker_button.cget("state")), "normal")
+        self.assertFalse(self.errors)
+
+    def test_agent_conflict_blocks_web_and_agent(self):
+        panel = self.app.panels[0]
+        panel.active = {**panel.config(), "_mode": "agent",
+                        "agent_session": "session", "agent_workspace": str(Path(self.tmp.name))}
+        self.app.add(new_project(dict(repo="owner/repo", ids="1", url="https://chatgpt.com/c/other")))
+        other = self.app.panels[1]
+        with patch("desktop.messagebox.showerror") as error, patch("desktop.threading.Thread") as thread:
+            other.start()
+            error.assert_called_once()
+            thread.assert_not_called()
+        self.assertIsNone(other.active)

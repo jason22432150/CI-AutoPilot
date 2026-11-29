@@ -6,9 +6,10 @@ from pathlib import Path
 from uuid import uuid4
 
 DEFAULTS = {"branch": "main", "max_rounds": "50", "max_failures": "5",
-            "poll_interval": "30", "message": "繼續下一步", "notifications": "1"}
+            "poll_interval": "30", "message": "繼續下一步", "notifications": "1",
+            "agent_session": "", "agent_workspace": "", "agent_write": "0"}
 FIELDS = ("repo", "branch", "ids", "url", "max_rounds", "max_failures",
-          "poll_interval", "message", "notifications")
+          "poll_interval", "message", "notifications", "agent_session", "agent_workspace", "agent_write")
 
 def monitor_options(config):
     interval = int(config.get("poll_interval", DEFAULTS["poll_interval"]))
@@ -84,9 +85,14 @@ def binding_conflict(active, candidate):
         # Both /c/ID and /g/.../c/ID refer to the conversation ID.
         from urllib.parse import urlsplit
         return urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1].lower()
-    return any(
-        (p["repo"].lower(), p["branch"]) ==
-        (candidate["repo"].lower(), candidate["branch"])
-        or conversation(p["url"]) == conversation(candidate["url"])
-        for p in active
-    )
+    for p in active:
+        if (p["repo"].lower(), p["branch"]) == (candidate["repo"].lower(), candidate["branch"]):
+            return True
+        if p.get("_mode") == candidate.get("_mode") == "agent":
+            if (p["agent_session"].lower() == candidate["agent_session"].lower()
+                    or Path(p["agent_workspace"]).resolve() == Path(candidate["agent_workspace"]).resolve()):
+                return True
+        elif p.get("_mode") != "agent" and candidate.get("_mode") != "agent":
+            if conversation(p["url"]) == conversation(candidate["url"]):
+                return True
+    return False

@@ -6,6 +6,10 @@ on:
     paths:
       - build_package.py
       - desktop.py
+      - agent_loop.py
+      - agent_process.py
+      - codex_adapter.py
+      - projects.py
       - test_desktop_gui.py
       - requirements-build.txt
       - .github/workflows/packages.yml
