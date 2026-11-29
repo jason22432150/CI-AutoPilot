@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "CI-AutoPilot Web Companion",
+  "version": "0.1.0",
+  "description": "人工確認的 ChatGPT 對話切換與續接文字複製，不擷取回覆或自動送出。",
+  "permissions": [
+    "storage",
+    "clipboardWrite"
+  ],
+  "host_permissions": [
+    "https://chatgpt.com/*"
+  ],
+  "action": {
+    "default_title": "CI-AutoPilot",
+    "default_popup": "popup.html"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  }
+}

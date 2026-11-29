@@ -38,3 +38,21 @@ jobs:
         env:
           CI_AUTOPILOT_GUI_TEST: '1'
         run: python -m unittest -v test_desktop_gui
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Linux'
+        with:
+          node-version: '22'
+      - name: Build and test Web Companion
+        if: runner.os == 'Linux'
+        working-directory: chrome-extension
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+          npm test
+      - name: Upload Web Companion
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: CI-AutoPilot-chrome-extension
+          path: chrome-extension/dist/
+          if-no-files-found: error
+          retention-days: 14

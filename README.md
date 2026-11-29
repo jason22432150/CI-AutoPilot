@@ -207,3 +207,7 @@ CI 收據仍保留完整 SHA / Run ID / Attempt / Conclusion 供歷史查詢，�
 ### Web 續接整合實機驗收
 
 56e8a45 已取得使用者回報 9/9 通過：指定對話開啟、CONTINUE 確認後直接續接、WAIT_CI 恢復及重複確認防護、CI 收據去重、COMPLETED 停止、重啟不自動續接及版本辨識。與先前 22 項合計 31 項操作通過（跨版本且包含重複操作）。詳見 [Alpha 驗收清單](docs/ALPHA-ACCEPTANCE.md)。人工確認流程已完成上述實機驗收；仍非無人值守 Web 閉環。下一步依 [WEB-FIRST.md](docs/WEB-FIRST.md) 的官方整合條件，不以其他功能擴充替代核心目標。本地 Agent 暫緩。
+
+### Chrome Extension：Web Companion 第一階段
+
+新增 [chrome-extension](chrome-extension/README.md)，Manifest V3 + TypeScript，明確點擊才選擇目前對話、儲存本機網址與續接文字、複製文字及切換唯一相符分頁。無相符分頁才開啟指定網址，不讀網頁內容、不自動送出、不存登入憑證。一般 CI 的 Linux job 編譯、執行模擬分頁測試並上傳獨立 Chrome artifact。尚未接桌面 Native Messaging、尚未在真實 Chrome 驗收；既有桌面功能不變。完整 Web 自動化仍受 WEB-FIRST.md 的整合條件限制。無需本地 Agent。

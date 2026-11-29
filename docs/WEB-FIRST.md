@@ -24,3 +24,7 @@ Full Web continuation is blocked pending a documented supported integration or a
 ## Current checkpoint
 
 Manual Web integration is accepted within the reported macOS test scope. Do not repeatedly extend unrelated desktop functionality to give the appearance of progress on full Web automation. The remaining primary blocker is a supported existing-conversation transport and final-response signal. Resume full automation development only when this gate can be satisfied; no new local Agent work is required. Retain known-good 56e8a45 for real-device use. Documentation-only follow-up does not invalidate the reported build's acceptance.
+
+## Browser companion phase 1 (approved direction)
+
+The user approved a Chrome extension companion. Manifest V3 + TypeScript now provides explicitly clicked tab selection, local settings and clipboard handoff without reading page content. This is a browser navigation component, not a ChatGPT response transport. Native Messaging and service worker are deferred to a separate phase; no permissions for them are requested in phase 1. The supported integration acceptance gate above remains unchanged. CI tests use simulated tab actions; real Chrome installation is not yet accepted. See chrome-extension/README.md.

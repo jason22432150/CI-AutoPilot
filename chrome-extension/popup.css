@@ -1,0 +1,14 @@
+* { box-sizing: border-box; }
+:root { color-scheme: light dark; font: 13px system-ui,sans-serif; }
+body { margin: 0; width: 360px; background: Canvas; color: CanvasText; }
+main { padding: 16px; display: grid; gap: 10px; }
+header { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: #173c40; color: #8bffdb; font-size: 26px; font-weight: 700; }
+h1 { font-size: 19px; margin: 0; } p { margin: 0; } header p, footer { opacity: .75; }
+label { font-weight: 600; } input, textarea, button { font: inherit; width: 100%; padding: 9px; border: 1px solid GrayText; border-radius: 7px; }
+input, textarea { background: Field; color: FieldText; } textarea { resize: vertical; }
+button { cursor: pointer; background: ButtonFace; color: ButtonText; }
+.primary { background: #13776b; color: white; border-color: #13776b; font-weight: 650; }
+button:disabled { opacity: .55; cursor: default; } .actions { display: flex; gap: 8px; }
+#status { line-height: 1.5; min-height: 40px; overflow-wrap: anywhere; }
+footer { border-top: 1px solid GrayText; padding-top: 10px; font-size: 11px; line-height: 1.5; }

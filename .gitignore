@@ -7,3 +7,5 @@ dist/
 .env
 
 packages/
+
+chrome-extension/node_modules/
