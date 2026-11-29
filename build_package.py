@@ -1,6 +1,7 @@
 """Build a native local distributable and verify its frozen runtime."""
 import argparse
 import hashlib
+import json
 import platform
 import shutil
 import subprocess
@@ -50,6 +51,9 @@ def build(expected):
     else:
         executable = directory / "CI-AutoPilot"
     subprocess.run([str(executable), "--self-test"], check=True, timeout=60)
+    expected_commit = json.loads(metadata.read_text(encoding="utf-8"))["commit"]
+    if expected_commit:
+        subprocess.run([str(executable), "--verify-build", expected_commit], check=True, timeout=60)
     subprocess.run([str(executable), "--tls-self-test"], check=True, timeout=45)
     if sys.platform == "darwin":
         import plistlib

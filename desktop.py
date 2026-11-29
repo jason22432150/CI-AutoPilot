@@ -12,7 +12,7 @@ from ledger import Ledger
 from notifications import notify
 from app_icon import tk_icon
 from github_tls import bundled_context, tls_self_test
-from version_info import read_build_info, build_label, check_update_candidate
+from version_info import read_build_info, build_label, check_update_candidate, SHA
 from artifact_verify import can_verify, verify_artifact
 from artifact_download import can_download, download_artifact, DownloadCancelled
 from update_prepare import installed_app, prepare_update
@@ -1138,7 +1138,15 @@ def self_test():
             raise RuntimeError("Windows tray backend unavailable")
     return 0
 
+def verify_build(expected):
+    """Headless smoke test plus exact CI build identity, no user data writes."""
+    if not SHA.fullmatch(expected) or read_build_info().get("commit") != expected:
+        return 1
+    return self_test()
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--verify-build":
+        sys.exit(verify_build(sys.argv[2]))
     if sys.argv[1:] == ["--self-test"]:
         sys.exit(self_test())
     if sys.argv[1:] == ["--tls-self-test"]:

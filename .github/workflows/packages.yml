@@ -24,6 +24,7 @@ on:
       - artifact_verify.py
       - artifact_download.py
       - update_prepare.py
+      - update_swap.py
       - .github/workflows/packages.yml
     tags: ['v*']
 permissions:

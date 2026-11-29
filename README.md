@@ -137,3 +137,7 @@ App 標題顯示 0.1.0-alpha、建置 Commit（CI checkout SHA）及平台。CI 
 ### Alpha 安裝準備與舊版備份
 
 標準名稱的已封裝 App、已查詢新版 Artifact 且所有專案停止時才啟用「備份並準備安裝」。由使用者選原始 ZIP 與 App 之外的目的地並確認。先保存現有設定，再於唯一目錄重新驗證原始 ZIP、取出已校驗的內層封裝（不解壓 App）、複製目前完整 App 到 old-application（macOS 用 ditto 保留 bundle 資源，Windows/Linux 保留 symlink），建立 PREPARED.json 與繁體中文安裝/復原指引。原 App 不修改；家目錄設定與 SQLite 保持原位，不回復舊收據。失敗嘗試移除新建的準備目錄，絕不刪除原 App。準備期間不可退出；此流程不會自動關閉監控、替換 App、執行新程式或自動回復。備份可供人工回復，但實際安裝、原生簽章與跨版本資料相容性仍待實機測試。更名的 App、來源碼及不符合標準封裝路徑不支援此功能。
+
+### 更新替換核心（內部測試，未接 GUI）
+
+update_swap.py 提供離線替換的內部 primitive：只接受標準 App 名稱及同一檔案系統的獨立 sibling staging 目錄，保留 previous 舊版、寫入狀態紀錄，先檢查 staged tree 再進行兩次 rename；新版驗證失敗時移至 failed 並嘗試恢復舊版，不刪除舊 App。若 OS 拒絕回復，保留可存取的樹及 journal，回報 RecoveryRequired。兩次 rename 各自為檔案系統操作，不是整體原子交易；斷電或強制終止可能需人工復原。此模組尚未整合解壓驗證及 App lifetime process exclusion，不能由執行中的 App 呼叫，也沒有公開安裝指令或 GUI 入口。呼叫者必須先建立可信、正確解壓的 staging tree 並持有排他執行保護。CI 以暫存目錄注入失敗驗證回復邏輯；五平台封裝另外執行 --verify-build <CI SHA>，比對內嵌 Commit 後執行離線 smoke test，不啟動 GUI、不觸碰使用者設定。這不等於完成自動安裝或實機復原。
