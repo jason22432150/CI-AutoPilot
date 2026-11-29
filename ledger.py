@@ -67,6 +67,19 @@ class Ledger:
         finally:
             db.close()
 
+    def resume_wait_ci(self, config):
+        """Consume a pending response confirmation exactly once locally."""
+        db = self.connect()
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                result = db.execute("""UPDATE checkpoints SET phase='monitoring',
+                    updated_at=CURRENT_TIMESTAMP WHERE binding=? AND phase='awaiting_response'""",
+                    (binding(config),))
+                return result.rowcount == 1
+        finally:
+            db.close()
+
     def history(self, config, limit=200):
         """Return local claimed events, most recent first; never query GitHub."""
         if not isinstance(limit, int) or not 1 <= limit <= 1000:

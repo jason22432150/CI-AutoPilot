@@ -405,3 +405,40 @@ class TestDesktopGUI(unittest.TestCase):
         self.assertEqual(self.app.ledger.budget(self.cfg)[:2], (0, 0))
         self.assertEqual(self.app.ledger.load_checkpoint(self.cfg), "awaiting_response")
         self.assertFalse(self.errors)
+
+    def test_stale_wait_ci_cannot_restart_or_replace_monitor(self):
+        panel = self.app.panels[0]
+        ledger = self.app.ledger
+        with patch("desktop.threading.Thread") as thread:
+            for phase in ("stopped", "paused", "ready", "verifying"):
+                ledger.checkpoint(self.cfg, phase)
+                panel.marker.insert(0, "[AUTO:WAIT_CI]")
+                panel.apply_marker()
+                self.assertEqual(ledger.load_checkpoint(self.cfg), phase)
+                self.assertIsNone(panel.active)
+            thread.assert_not_called()
+            ledger.checkpoint(self.cfg, "awaiting_response")
+            panel.marker.insert(0, "[AUTO:WAIT_CI]")
+            panel.apply_marker()
+            thread.return_value.start.assert_called_once()
+            generation = panel.generation
+            cancel = panel.cancel
+            panel.marker.insert(0, "[AUTO:WAIT_CI]")
+            panel.apply_marker()
+            self.assertEqual(panel.generation, generation)
+            self.assertIs(panel.cancel, cancel)
+            self.assertFalse(cancel.is_set())
+            thread.return_value.start.assert_called_once()
+        self.assertFalse(self.errors)
+
+    def test_wait_ci_atomic_transition_failure_keeps_state(self):
+        panel = self.app.panels[0]
+        self.app.ledger.checkpoint(self.cfg, "awaiting_response")
+        with patch.object(self.app.ledger, "resume_wait_ci", return_value=False), patch(
+                "desktop.threading.Thread") as thread:
+            panel.marker.insert(0, "[AUTO:WAIT_CI]")
+            panel.apply_marker()
+            thread.assert_not_called()
+        self.assertIsNone(panel.active)
+        self.assertEqual(self.app.ledger.load_checkpoint(self.cfg), "awaiting_response")
+        self.assertFalse(self.errors)

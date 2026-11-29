@@ -481,8 +481,11 @@ class ProjectPanel:
                 raise ValueError("其他執行中的專案已使用相同 Repository/Branch 或對話")
             limits(cfg)
             monitor_options(cfg)
-            if (not confirmed_response and
-                    self.app.ledger.load_checkpoint(cfg) == "awaiting_response"):
+            phase = self.app.ledger.load_checkpoint(cfg)
+            if confirmed_response and phase != "awaiting_response":
+                self.status.set("沒有等待確認的 AI 回覆；未套用 WAIT_CI")
+                return
+            if not confirmed_response and phase == "awaiting_response":
                 self.status.set("尚未確認上次 AI 回覆；請先輸入狀態標記，或明確停止任務")
                 return
             rounds, failures, reason = self.app.ledger.budget(cfg)
@@ -491,13 +494,17 @@ class ProjectPanel:
                 self.status.set(reason + "；請檢查任務後重設計數或調整上限")
                 return
             self.app.save()
+            if confirmed_response and not self.app.ledger.resume_wait_ci(cfg):
+                self.status.set("AI 回覆確認狀態已變更；未套用 WAIT_CI")
+                return
         except Exception as exc:
             messagebox.showerror("設定錯誤", str(exc))
             return
         self.stop(record=False)
         self.active = cfg
         try:
-            self.checkpoint("monitoring")
+            if not confirmed_response:
+                self.checkpoint("monitoring")
         except Exception as exc:
             self.stop(record=False)
             self.status.set("任務狀態保存失敗：" + str(exc))

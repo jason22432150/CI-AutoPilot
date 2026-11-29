@@ -12,7 +12,7 @@
 4. 在本專案目錄執行 `python desktop.py`：開啟桌面程式（部分 macOS/Linux 使用 python3）。
 5. 點選「新增專案」，各分頁填入 owner/repo、branch、指定 Workflow ID（逗號分隔）及 ChatGPT 對話網址，分別開始監控。
 6. 每個分頁獨立以設定間隔（預設 30 秒）檢查目前 branch HEAD 的所有指定 Workflow；同一結果連續兩次確認後通知，成功、失敗、取消均可觸發。
-7. 按「複製繼續並開啟對話」，自行貼上並送出；AI 回覆後貼入最後一行狀態標記並確認。若標記為 WAIT_CI，立即查詢 GitHub，之後依設定間隔查詢直到所有指定 Workflow 完成，並經連續兩次一致確認。CONTINUE 表示 AI 可直接續接：僅在本機仍有等待確認的回覆、使用者確認最新完整回覆後，領取一輪並複製續接文字、開啟指定原對話；仍由使用者自行貼上送出。HUMAN_REQUIRED、COMPLETED、CONTEXT_LIMIT、BLOCKED 或無法辨識的標記立即停止。
+7. 按「複製繼續並開啟對話」，自行貼上並送出；AI 回覆後貼入最後一行狀態標記並確認。若標記為 WAIT_CI 且本機有等待確認的回覆，原子確認後立即查詢 GitHub，之後依設定間隔查詢直到所有指定 Workflow 完成，並經連續兩次一致確認。CONTINUE 表示 AI 可直接續接：僅在本機仍有等待確認的回覆、使用者確認最新完整回覆後，領取一輪並複製續接文字、開啟指定原對話；仍由使用者自行貼上送出。HUMAN_REQUIRED、COMPLETED、CONTEXT_LIMIT、BLOCKED 或無法辨識的標記立即停止。
 8. 可儲存設定、移除分頁或全部停止。重新開啟程式會載入專案清單，但不自動啟動監控。舊版單專案設定自動遷移。
 
 ## 限制
@@ -199,3 +199,7 @@ ca1d309 的使用者回報兩階段共 16/16 項通過，包括 Menu Bar 基本�
 ### Web CI 事件去重強化
 
 CI 收據仍保留完整 SHA / Run ID / Attempt / Conclusion 供歷史查詢，但續接資格改為同一綁定、同一 SHA 的歷史 Run ID 與最高 Attempt；只變更 Conclusion、部分舊 Run 從回應消失、或既有 Run Attempt 倒退，不能觸發續接。只有全數指定 Workflow 完成、兩次一致觀察、至少一筆新增 Run ID 或較新 Attempt 且沒有已知 Attempt 倒退，才允許領取；點擊後再驗證完整事件，SQLite 交易內再次比對歷史並套用上限。新 SHA 仍可有新 CI 事件，已領取 SHA 的舊紀錄不因重啟或重設計數而失效。未引入額外 schema 或新資料庫；既有收據直接生效。此為人工確認 Web 模式的安全強化，不會自動送出或取得 ChatGPT 回覆。測試涵蓋結果變化、消失的 Run、重跑、Attempt 倒退、重啟及並行競爭。
+
+### WAIT_CI 狀態轉換防護
+
+只有同一綁定的本機 checkpoint 為 awaiting_response 時，回填 WAIT_CI 才能啟動監控。SQLite 原子條件更新將其轉為 monitoring；重複確認、已停止、暫停、就緒、驗證中或沒有待確認回覆時不會啟動／重啟 worker，也不會修改原 checkpoint。首次啟動請使用「開始監控」。重啟後待確認回覆仍可手動回填；若程式在狀態轉換後中斷，依 monitoring 恢復提示手動開始。新增跨程序競爭與 GUI 回歸測試。此機制僅驗證本機狀態，無法驗證遠端回覆是否為最新，仍需使用者確認且不構成 Web 全自動續接。

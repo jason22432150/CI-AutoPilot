@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from ledger import Ledger
 from projects import new_project, monitor_options
@@ -42,3 +43,23 @@ class TestRecovery(unittest.TestCase):
                         {"message": " "}, {"message": "x" * 2001}):
             with self.assertRaises(ValueError):
                 monitor_options(changes)
+
+    def test_wait_ci_consumes_only_pending_response(self):
+        db = Ledger(self.path)
+        self.assertFalse(db.resume_wait_ci(self.cfg))
+        for phase in ("stopped", "paused", "monitoring", "ready", "verifying"):
+            db.checkpoint(self.cfg, phase)
+            self.assertFalse(db.resume_wait_ci(self.cfg))
+            self.assertEqual(db.load_checkpoint(self.cfg), phase)
+        db.checkpoint(self.cfg, "awaiting_response")
+        self.assertTrue(Ledger(self.path).resume_wait_ci(self.cfg))
+        self.assertEqual(db.load_checkpoint(self.cfg), "monitoring")
+        self.assertFalse(db.resume_wait_ci(self.cfg))
+
+    def test_wait_ci_concurrent_confirmation_only_once(self):
+        db = Ledger(self.path)
+        db.checkpoint(self.cfg, "awaiting_response")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            result = list(pool.map(lambda _: Ledger(self.path).resume_wait_ci(self.cfg), range(8)))
+        self.assertEqual(sum(result), 1)
+        self.assertEqual(db.load_checkpoint(self.cfg), "monitoring")
