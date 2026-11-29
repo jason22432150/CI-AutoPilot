@@ -27,6 +27,7 @@ on:
       - update_swap.py
       - update_stage.py
       - desktop_lock.py
+      - update_install.py
       - .github/workflows/packages.yml
     tags: ['v*']
 permissions:

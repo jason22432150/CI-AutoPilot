@@ -149,3 +149,7 @@ update_stage.py 僅將已信任的內層 ZIP/TAR.GZ 封裝展開至獨立私有�
 ### 桌面應用程式跨程序互斥
 
 正式桌面入口啟動時先取得家目錄的 .ci-autopilot-desktop.lock，再讀取設定與開啟 SQLite；同一使用者的不同安裝位置或版本（支援此鎖的版本）共用鎖。第二個執行個體無法取得鎖時提示返回原視窗，不會初始化 App 或寫入專案資料。保留 lock 檔本身，OS 在程序退出（含異常終止）時釋放鎖。來源碼 GUI 測試可直接建立 App 使用隔離資料，不屬正式入口；離線 --self-test、--verify-build、--tls-self-test 不取得桌面鎖，也不讀寫使用者任務。此鎖僅保護遵守同一鎖協定的桌面程序，不阻止舊版或其他 CLI 直接存取資料，也不構成完整的自動安裝器。未整合 offline swap 與獨立 updater，不得在 App 執行中使用內部替換核心。跨程序測試涵蓋互斥、正常退出、異常退出及鎖不可用。
+
+### 離線安裝整合核心（內部測試）
+
+update_install.py 串接 desktop lifetime lock、重新查詢可信 GitHub CI/Artifact metadata、原始 ZIP 雙層驗證、獨立 staging、舊版與新版 Commit 健康檢查、目錄切換及復原 journal。只接受已知舊 Commit 與指定新版 Commit，不信任本機 receipt 的 hash，更新候選改變時中止。鎖在查詢前取得並持有至切換／回復完成。測試使用隔離暫存目錄及模擬 GitHub/健康檢查，不會替換實際 App；尚未封裝獨立安裝器或接 GUI、尚未完成真實新版啟動驗收。內部核心僅允許 Windows/Linux 目標，macOS 原生 metadata、簽章及公證未完成前拒絕安裝。舊版或其他不遵守鎖協定的程序必須先由呼叫者確認關閉，不可從正在執行的 App 呼叫此函式。
