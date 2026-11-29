@@ -19,6 +19,7 @@ from artifact_download import can_download, download_artifact, DownloadCancelled
 from update_prepare import installed_app, prepare_update
 from update_helper import prepare_helper, launch_helper, valid_commit
 from tray_bridge import TrayBridge, supported as tray_supported
+from mac_menu import MacMenuBridge
 from agent_loop import State, validate_binding, loop
 from agent_lock import agent_lock, lock_directory, AgentBusy
 from desktop_lock import desktop_lock, DesktopBusy
@@ -751,8 +752,10 @@ class App:
             root.iconphoto(True, self.icon)
         root.geometry("840x620")
         self.panels = []
-        self.tray = TrayBridge()
-        self.tray_status = tk.StringVar(value="未啟用系統匣" if tray_supported() else "Dock 最小化模式")
+        self.native_menu = sys.platform == "darwin"
+        self.tray_name = "選單列" if self.native_menu else "系統匣"
+        self.tray = MacMenuBridge() if self.native_menu else TrayBridge()
+        self.tray_status = tk.StringVar(value="未啟用" + self.tray_name)
         self.ledger = Ledger(ledger_path if ledger_path is not None else
                              Path.home() / ".ci-autopilot-receipts.sqlite3")
         toolbar = ttk.Frame(root, padding=8)
@@ -762,8 +765,8 @@ class App:
         ttk.Button(toolbar, text="儲存設定", command=self.save_ui).pack(side="left")
         ttk.Button(toolbar, text="全部停止", command=self.stop_all).pack(side="right")
         ttk.Button(toolbar, text="最小化", command=root.iconify).pack(side="right", padx=5)
-        if tray_supported():
-            ttk.Button(toolbar, text="啟用系統匣", command=self.enable_tray).pack(side="right")
+        if self.native_menu or tray_supported():
+            ttk.Button(toolbar, text="啟用" + self.tray_name, command=self.enable_tray).pack(side="right")
         self.overview = tk.StringVar(value="")
         summary_bar = ttk.Frame(root, padding=(8, 0))
         summary_bar.pack(fill="x")
@@ -1129,16 +1132,17 @@ class App:
 
     def enable_tray(self):
         if self.tray.start():
-            self.tray_status.set("正在啟用系統匣…")
+            self.tray_status.set("正在啟用" + self.tray_name + "…")
         else:
-            self.tray_status.set("系統匣不支援；使用最小化")
+            self.tray_status.set(self.tray_name + "不支援；使用最小化")
 
     def handle_tray(self):
         for event in self.tray.drain():
             if event == "ready":
-                self.tray_status.set("系統匣已啟動")
+                self.tray_status.set(self.tray_name + "已啟動")
             elif event in {"unavailable", "closed"}:
-                self.tray_status.set("系統匣未運作；仍可從工作列恢復")
+                self.tray_status.set(self.tray_name + "未運作；仍可從" +
+                                     ("Dock" if self.native_menu else "工作列") + "恢復")
             elif event == "show":
                 self.root.deiconify()
                 self.root.lift()
@@ -1167,6 +1171,8 @@ class App:
         active = sum(p.active is not None for p in self.panels)
         ready = sum(p.ready for p in self.panels)
         self.overview.set(f"專案 {len(self.panels)} 個｜活躍 {active} 個（CI 就緒 {ready} 個）")
+        if self.native_menu:
+            self.tray.set_counts(len(self.panels), active, ready)
         self.sync_prepare_button()
         self.root.after(200, self.drain)
 
@@ -1226,6 +1232,11 @@ def self_test():
         from PIL import Image
         if not pystray.Icon.HAS_MENU or not Image:
             raise RuntimeError("Windows tray backend unavailable")
+    if getattr(sys, "frozen", False) and sys.platform == "darwin":
+        from mac_menu import load_cocoa
+        appkit, _, _ = load_cocoa()
+        if not appkit.NSStatusBar:
+            raise RuntimeError("macOS status bar backend unavailable")
     return 0
 
 def verify_build(expected):

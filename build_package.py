@@ -44,7 +44,9 @@ def build(expected):
     elif sys.platform.startswith("linux"):
         args.extend(["--hidden-import", "pystray._xorg"])
     if sys.platform == "darwin":
-        args.extend(["--osx-bundle-identifier", "io.github.jason22432150.ciautopilot"])
+        args.extend(["--osx-bundle-identifier", "io.github.jason22432150.ciautopilot",
+                     "--hidden-import", "AppKit", "--hidden-import", "Foundation",
+                     "--hidden-import", "objc"])
     subprocess.run(args + ["desktop.py"], cwd=ROOT, check=True)
     directory = dist / "CI-AutoPilot"
     if sys.platform == "darwin":

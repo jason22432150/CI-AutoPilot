@@ -1,5 +1,6 @@
 """Real Tk widgets with temporary local data; no network or browser side effects."""
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,6 +27,7 @@ class TestDesktopGUI(unittest.TestCase):
         self.root.report_callback_exception = lambda *args: self.errors.append(args)
         self.app = App(self.root, self.config_path, self.ledger_path,
                        Path(self.tmp.name) / "agent.sqlite")
+        self.addCleanup(self.app.tray.close)
         self.root.update()
 
     def destroy_root(self):
@@ -130,10 +132,10 @@ class TestDesktopGUI(unittest.TestCase):
         with patch.object(self.app, "stop_all") as stop:
             self.assertTrue(self.app.handle_tray())
             stop.assert_called_once()
-        self.assertEqual(self.app.tray_status.get(), "系統匣已啟動")
+        self.assertEqual(self.app.tray_status.get(), self.app.tray_name + "已啟動")
         self.app.tray.events.put("unavailable")
         self.app.handle_tray()
-        self.assertIn("工作列", self.app.tray_status.get())
+        self.assertIn("Dock" if sys.platform == "darwin" else "工作列", self.app.tray_status.get())
         self.assertFalse(self.errors)
 
     def test_full_repo_url_and_blank_workflow(self):
@@ -345,4 +347,25 @@ class TestDesktopGUI(unittest.TestCase):
             self.assertTrue(self.app.finish_install())
             launch.assert_not_called()
         self.assertFalse(self.app.handoff_pending)
+        self.assertFalse(self.errors)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS native status item")
+    def test_native_menu_status_item_lifecycle(self):
+        from mac_menu import MacMenuBridge
+        bridge = self.app.tray
+        self.assertIsInstance(bridge, MacMenuBridge)
+        self.assertTrue(bridge.start())
+        self.assertTrue(self.app.handle_tray())
+        bridge.set_counts(3, 2, 1)
+        self.assertEqual(bridge.item.button().title(), "CI 2/1")
+        self.assertIn("專案 3", bridge.summary.title())
+        original = bridge.item
+        self.assertTrue(bridge.start())
+        self.assertEqual(bridge.item, original)
+        show = bridge.menu.itemAtIndex_(2)
+        self.assertEqual(show.tag(), 1)
+        bridge.target.dispatchAction_(show)
+        self.assertEqual(bridge.drain(), ["show"])
+        bridge.close()
+        self.assertIsNone(bridge.item)
         self.assertFalse(self.errors)

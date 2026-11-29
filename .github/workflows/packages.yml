@@ -7,6 +7,8 @@ on:
       - build_package.py
       - app_icon.py
       - tray_bridge.py
+      - mac_menu.py
+      - requirements-macos.txt
       - desktop.py
       - autopilot.py
       - ledger.py
