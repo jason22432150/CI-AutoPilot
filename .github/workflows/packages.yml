@@ -11,7 +11,7 @@ on:
       - console_output.py
       - codex_adapter.py
       - projects.py
-      - test_desktop_gui.py
+      - 'test_*.py'
       - requirements-build.txt
       - .github/workflows/packages.yml
     tags: ['v*']
