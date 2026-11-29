@@ -536,12 +536,12 @@ class ProjectPanel:
                 summary = workflow_summary(ids, sha, runs)
                 ready = gate.observe(sha, runs)
                 key = gate.announced if ready else None
-                if ready and self.app.ledger.contains(cfg, key):
+                if ready and self.app.ledger.consumed(cfg, key):
                     ready = False
                     consumed = key
                 current = completed_key(ids, sha, runs)
                 if current is not None and current == consumed:
-                    summary += "；此 CI 已續接，等待新的執行"
+                    summary += "；無新增 CI 執行／重跑，等待新事件"
                 elif current is not None and not ready:
                     summary += "；等待再次確認"
                 if ready:

@@ -88,6 +88,43 @@ class Ledger:
         finally:
             db.close()
 
+    @staticmethod
+    def _consumed(db, config, key):
+        """Use run identities and monotonic attempts, not mutable conclusions.
+
+        Consult all receipts for the same binding and SHA, not just recent
+        history. Removing old runs or changing their conclusions cannot
+        authorize another handoff. A regressed attempt is not fresh.
+        """
+        sha, current = key
+        if not current:
+            raise ValueError("Missing completed CI runs")
+        previous = {}
+        for (event,) in db.execute("SELECT event FROM receipts WHERE binding=?",
+                                   (binding(config),)):
+            old_sha, runs = json.loads(event)
+            if old_sha != sha:
+                continue
+            for run_id, attempt, _ in runs:
+                previous[run_id] = max(previous.get(run_id, 0), attempt)
+        fresh = False
+        for run_id, attempt, _ in current:
+            if type(run_id) is not int or run_id <= 0 or type(attempt) is not int or attempt <= 0:
+                raise ValueError("Invalid completed CI run identity")
+            known = previous.get(run_id, 0)
+            if attempt < known:
+                return True
+            if attempt > known:
+                fresh = True
+        return not fresh
+
+    def consumed(self, config, key):
+        db = self.connect()
+        try:
+            return self._consumed(db, config, key)
+        finally:
+            db.close()
+
     def claim(self, config, key):
         db = self.connect()
         try:
@@ -135,9 +172,8 @@ class Ledger:
         try:
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                if db.execute("SELECT 1 FROM receipts WHERE binding=? AND event=?",
-                              (binding(config), event_id(key))).fetchone():
-                    return False, "此 CI 已領取"
+                if self._consumed(db, config, key):
+                    return False, "此 CI 無新增 Run ID 或較新 Attempt，或執行版本已倒退"
                 rounds, failures = self.counters(db, config)
                 reason = self.blocked(config, rounds, failures)
                 if reason:

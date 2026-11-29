@@ -66,3 +66,38 @@ class TestBudget(unittest.TestCase):
         self.db.reset_budget(self.cfg)
         self.db.checkpoint(self.cfg, "stopped")
         self.assertFalse(self.db.claim_direct(self.cfg)[0])
+
+    def test_old_run_sets_and_mutable_conclusions_are_not_new_events(self):
+        cfg = {**self.cfg, "ids": "1,2"}
+        first = ("sha", ((10, 1, "success"), (20, 1, "success")))
+        self.assertTrue(self.db.claim_guarded(cfg, first)[0])
+        for stale in (("sha", ((10, 1, "failure"), (20, 1, "success"))),
+                      ("sha", ((10, 1, "success"),)),
+                      ("sha", ((20, 1, "success"),))):
+            self.assertTrue(self.db.consumed(cfg, stale))
+            self.assertFalse(self.db.claim_guarded(cfg, stale)[0])
+        self.assertEqual(self.db.budget(cfg), (1, 0, None))
+        self.assertEqual(len(self.db.history(cfg)), 1)
+
+    def test_new_run_and_monotonic_rerun_with_restart(self):
+        cfg = {**self.cfg, "max_rounds": "20"}
+        self.assertTrue(self.db.claim_guarded(cfg, ("sha", ((10, 1, "success"),)))[0])
+        self.assertTrue(self.db.claim_guarded(cfg, ("sha", ((10, 2, "success"),)))[0])
+        reopened = Ledger(self.db.path)
+        # Even with another new run, a known run cannot regress to an older attempt.
+        stale = ("sha", ((10, 1, "success"), (30, 1, "success")))
+        self.assertTrue(reopened.consumed(cfg, stale))
+        self.assertFalse(reopened.claim_guarded(cfg, stale)[0])
+        fresh = ("sha", ((10, 2, "success"), (30, 1, "success")))
+        self.assertFalse(reopened.consumed(cfg, fresh))
+        self.assertTrue(reopened.claim_guarded(cfg, fresh)[0])
+        self.assertTrue(reopened.consumed(cfg, ("sha", ((10, 2, "failure"),))))
+        self.assertTrue(reopened.claim_guarded(cfg, ("sha", ((30, 2, "success"),)))[0])
+        self.assertTrue(reopened.claim_guarded(cfg, ("other-sha", ((40, 1, "success"),)))[0])
+
+    def test_concurrent_changed_conclusions_cannot_double_claim(self):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda conclusion: self.db.claim_guarded(
+                self.cfg, ("sha", ((10, 1, conclusion),)))[0], ("success", "failure")))
+        self.assertEqual(sum(results), 1)
+        self.assertEqual(len(self.db.history(self.cfg)), 1)
