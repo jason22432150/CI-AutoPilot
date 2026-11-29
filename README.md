@@ -157,3 +157,7 @@ update_install.py 串接 desktop lifetime lock、重新查詢可信 GitHub CI/Ar
 ### macOS 原生封裝驗證（CI）
 
 macOS 兩種架構的打包流程在既有安全解壓測試通過後，對本機 CI 自己建立的 ZIP 額外執行原生 ditto 解壓。比較原始及解壓 App 的目錄結構、資料分支 SHA-256、相對 symlink、執行位元；對兩份 App 執行 codesign --verify --deep --strict，最後執行解壓後的 Commit 健康檢查。單元測試另外使用原生工具驗證測試檔的 Resource Fork 與自訂 extended attribute 能往返保存。嚴格簽章完整性檢查不代表已取得 Developer ID 或 Apple notarization。原生解壓函式僅供 CI 自產封裝驗證，不接收使用者下載的任意 ZIP；目前 macOS 自動安裝仍停用，不修改現有 App，也不宣告所有 ACL/metadata 已比對。
+
+### macOS 離線安裝核心整合（尚無公開安裝器）
+
+離線安裝核心現在接受五個原生平台。macOS 只在重新查詢 GitHub 候選並完成外層及內層 SHA-256 後，對私有封裝執行 bounded reference extraction 與 native ditto extraction；兩份樹的資料分支、連結及執行位元必須一致，原生還原的 App 必須通過 strict codesign 驗證。CI 以實際自產封裝走相同 native staging 路徑。切換前後健康檢查均包含簽章完整性驗證，失敗沿用既有復原 journal。保留 quarantine、不重新簽章、不繞過 Gatekeeper；沒有 Developer ID 或公證證明，無法保證實機可直接啟動。此核心仍只供內部測試，未提供使用者安裝命令、獨立安裝器或 GUI 操作；先前「macOS 停用」的說明僅適用先前版本，GUI 自動安裝仍停用。

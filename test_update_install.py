@@ -85,9 +85,43 @@ class TestInstall(unittest.TestCase):
         self.assertEqual((work/"failed"/"identity").read_text(), "new")
         self.assertEqual(json.loads((work/"state.json").read_text())["phase"], "rolled_back")
 
-    def test_macos_is_not_enabled(self):
+    def test_macos_rejects_non_bundle_directory(self):
         with patch("update_install.current_target", return_value="macos-arm64"):
             with self.assertRaises(ValueError):
                 install_candidate(self.github, self.artifact, self.live,
                                   {**self.info, "target":"macos-arm64"}, self.new,
                                   home=self.root, check=self.check)
+
+    def test_macos_uses_native_stage_and_preserves_bundle_on_rollback(self):
+        self.live = self.live.rename(self.root / "CI-AutoPilot.app")
+        self.info["target"] = "macos-arm64"
+        name = "CI-AutoPilot-macos-arm64.zip"
+        payload = b"mock native package"
+        with zipfile.ZipFile(self.artifact, "w") as archive:
+            archive.writestr(name, payload)
+            archive.writestr(name + ".sha256", hashlib.sha256(payload).hexdigest() + "  " + name + "\n")
+        raw = self.artifact.read_bytes()
+        self.candidate.update(target="macos-arm64", size=len(raw),
+                              digest="sha256:" + hashlib.sha256(raw).hexdigest())
+        def native_stage(package, parent, target):
+            self.assertEqual(package.read_bytes(), payload)
+            app = Path(parent) / "CI-AutoPilot.app"
+            app.mkdir()
+            (app / "identity").write_text("new")
+            return app
+        def check(app, target, commit):
+            if app == self.live and commit == self.new:
+                raise RuntimeError("postcheck failed")
+            self.check(app, target, commit)
+        with patch("update_install.current_target", return_value="macos-arm64"), patch(
+                "update_install.check_update_candidate", return_value=("available", self.candidate)), patch(
+                "update_install.stage_verified_macos", side_effect=native_stage) as native, patch(
+                "update_install.stage_package") as generic:
+            with self.assertRaisesRegex(RuntimeError, "postcheck failed"):
+                install_candidate(self.github, self.artifact, self.live, self.info, self.new,
+                                  home=self.root, check=check)
+            native.assert_called_once()
+            generic.assert_not_called()
+        self.assertEqual((self.live / "identity").read_text(), "old")
+        work, = self.root.glob(".ci-autopilot-swap-*")
+        self.assertEqual((work / "failed" / "identity").read_text(), "new")

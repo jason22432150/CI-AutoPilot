@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from macos_package import bundle_manifest, verify_native_bundle, native_extract_generated
+from macos_package import (bundle_manifest, verify_native_bundle, native_extract_generated,
+                           stage_verified_macos)
 
 class TestBundleManifest(unittest.TestCase):
     def setUp(self):
@@ -74,3 +75,29 @@ class TestNativeMetadata(unittest.TestCase):
             archive.touch()
             with self.assertRaises(ValueError):
                 native_extract_generated(archive, root)
+
+    def test_authenticated_staging_with_metadata_and_signature_gate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            app = root / "CI-AutoPilot.app"
+            exe = app / "Contents" / "MacOS" / "CI-AutoPilot"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"fixture executable")
+            exe.chmod(0o755)
+            subprocess.run(["/usr/bin/xattr", "-wx", "com.example.ciautopilot.test",
+                            "01020304", str(exe)], check=True, timeout=15)
+            archive = root / "package.zip"
+            subprocess.run(["/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent",
+                            str(app), str(archive)], check=True, timeout=30)
+            with patch("macos_package.verify_signature", side_effect=RuntimeError("bad signature")):
+                with self.assertRaisesRegex(RuntimeError, "bad signature"):
+                    stage_verified_macos(archive, root, "macos-arm64")
+            self.assertEqual(list(root.glob(".ci-autopilot-native-*")), [])
+            self.assertEqual(list(root.glob(".ci-autopilot-reference-*")), [])
+            with patch("macos_package.verify_signature") as signature:
+                staged = stage_verified_macos(archive, root, "macos-arm64")
+            signature.assert_called_once_with(staged)
+            self.assertEqual(bundle_manifest(app), bundle_manifest(staged))
+            attr = subprocess.check_output(["/usr/bin/xattr", "-px", "com.example.ciautopilot.test",
+                                            str(staged / "Contents/MacOS/CI-AutoPilot")], timeout=15)
+            self.assertEqual(bytes.fromhex(attr.decode().strip()), b"\x01\x02\x03\x04")

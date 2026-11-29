@@ -16,10 +16,13 @@ from artifact_download import can_download
 from artifact_verify import verify_artifact
 from desktop_lock import desktop_lock
 from update_stage import stage_package, executable_path
+from macos_package import stage_verified_macos, verify_signature
 from update_swap import replace_offline, real_directory
-from version_info import SHA, check_update_candidate, current_target
+from version_info import SHA, TARGETS, check_update_candidate, current_target
 
 def health_check(app, target, commit):
+    if target.startswith("macos-"):
+        verify_signature(app)
     exe = executable_path(app, target)
     if not exe.is_file() or not exe.resolve(strict=True).is_relative_to(app.resolve(strict=True)):
         raise ValueError("Missing application executable")
@@ -54,20 +57,21 @@ def copy_verified_package(artifact, work, candidate):
 
 def install_candidate(github, artifact, live, installed, expected_commit, *, home=None,
                       check=health_check):
-    """Internal Windows/Linux offline transaction, not a public command.
+    """Internal cross-platform offline transaction, not a public command.
 
-    macOS remains disabled pending native metadata and signing validation.
+    macOS uses native extraction and strict signature integrity checks.
     The lifetime lock excludes cooperating desktop versions only. Preserve
     the swap journal and surviving trees on failed replacement.
     """
     target, old = installed.get("target"), installed.get("commit")
-    if (target != current_target() or target not in {"windows-x64", "linux-x64", "linux-arm64"}
+    if (target != current_target() or target not in TARGETS
             or not isinstance(old, str) or not SHA.fullmatch(old)
             or not isinstance(expected_commit, str) or not SHA.fullmatch(expected_commit)
             or old == expected_commit):
         raise ValueError("Unsupported offline update or unknown installed identity")
     live = Path(live).absolute()
-    if live.name != "CI-AutoPilot" or not real_directory(live):
+    native = target.startswith("macos-")
+    if live.name != ("CI-AutoPilot.app" if native else "CI-AutoPilot") or not real_directory(live):
         raise ValueError("Invalid application directory")
     live = live.parent.resolve(strict=True) / live.name
     parent = live.parent
@@ -80,8 +84,8 @@ def install_candidate(github, artifact, live, installed, expected_commit, *, hom
         check(live, target, old)
         with tempfile.TemporaryDirectory(prefix=".ci-autopilot-input-", dir=parent) as temp:
             package = copy_verified_package(artifact, Path(temp), candidate)
-            staged = stage_package(package, temp, target)
-            sibling = parent / (".ci-autopilot-stage-" + uuid.uuid4().hex)
+            staged = (stage_verified_macos if native else stage_package)(package, temp, target)
+            sibling = parent / (".ci-autopilot-stage-" + uuid.uuid4().hex + (".app" if native else ""))
             if sibling.exists() or sibling.is_symlink():
                 raise RuntimeError("Unexpected staging collision")
             staged.rename(sibling)

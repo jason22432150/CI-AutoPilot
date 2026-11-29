@@ -1,14 +1,17 @@
-"""macOS native round-trip validation for locally generated CI archives only.
+"""Native macOS extraction for trusted CI packages, not arbitrary archives.
 
-This is a build-time check, not an extractor for arbitrary downloaded ZIPs.
-The separate bounded extraction check must pass before native extraction.
+Runtime callers must first authenticate the artifact against GitHub metadata
+and use a private copy. The bounded extraction check must pass first.
 """
 import hashlib
 import os
 import stat
 import subprocess
 import sys
+import shutil
+import tempfile
 from pathlib import Path
+from update_stage import stage_package
 
 def native_extract_generated(archive, destination):
     if sys.platform != "darwin":
@@ -51,15 +54,41 @@ def bundle_manifest(root):
     walk(root)
     return result
 
-def verify_native_bundle(source, extracted):
+def compare_bundle_manifest(source, extracted):
     original = bundle_manifest(source)
     restored = bundle_manifest(extracted)
     if original != restored:
         changed = sorted(k for k in original.keys() | restored.keys()
                          if original.get(k) != restored.get(k))
         raise RuntimeError("Native bundle differs after extraction: " + ", ".join(changed[:10]))
-    # PyInstaller's macOS bundles have an ad-hoc signature by default.
+def verify_signature(app):
     # Strict verification checks integrity, not Developer ID or notarization.
+    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict",
+                    str(app)], check=True, timeout=90)
+
+def verify_native_bundle(source, extracted):
+    compare_bundle_manifest(source, extracted)
     for app in (source, extracted):
-        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict",
-                        str(app)], check=True, timeout=90)
+        verify_signature(app)
+
+def stage_verified_macos(package, parent, target):
+    """Stage an already authenticated, private CI archive.
+
+    Bounded extraction is a reference tree only. Native extraction preserves
+    metadata; compare data forks, structure and links before any execution.
+    Never strip quarantine, re-sign or override Gatekeeper.
+    """
+    if sys.platform != "darwin" or target not in {"macos-arm64", "macos-x64"}:
+        raise ValueError("Native macOS staging requires a macOS target and host")
+    parent = Path(parent).resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix=".ci-autopilot-reference-", dir=parent) as ref:
+        reference = stage_package(package, ref, target)
+        native = Path(tempfile.mkdtemp(prefix=".ci-autopilot-native-", dir=parent))
+        try:
+            restored = native_extract_generated(package, native)
+            compare_bundle_manifest(reference, restored)
+            verify_signature(restored)
+            return restored
+        except BaseException:
+            shutil.rmtree(native, ignore_errors=True)
+            raise
