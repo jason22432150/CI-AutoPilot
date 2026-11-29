@@ -76,3 +76,15 @@ class TestHelper(unittest.TestCase):
         helper, plan = self.prepare()
         self.assertEqual(set(json.loads(plan.read_text())), {
             "schema", "live", "artifact", "target", "old_commit", "new_commit"})
+
+    def test_wait_failure_prevents_install(self):
+        helper, plan = self.prepare()
+        with patch("update_helper.sys.frozen", True, create=True), patch(
+                "update_helper.installed_app", return_value=helper), patch(
+                "update_helper.read_build_info", return_value=self.info), patch(
+                "update_helper.current_target", return_value="windows-x64"), patch(
+                "update_helper.wait_for_parent", side_effect=TimeoutError()), patch(
+                "update_helper.install_candidate") as install:
+            self.assertEqual(run_helper(plan, 123), 1)
+        install.assert_not_called()
+        self.assertEqual(json.loads((plan.parent / "result.json").read_text())["status"], "timeout")

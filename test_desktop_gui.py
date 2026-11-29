@@ -316,3 +316,33 @@ class TestDesktopGUI(unittest.TestCase):
         self.app.drain_update()
         self.assertFalse(self.app.preparing)
         self.assertFalse(self.errors)
+
+    def test_install_requires_known_commit_and_idle(self):
+        panel = self.app.panels[0]
+        self.app.install_path = Path(self.tmp.name) / "CI-AutoPilot.app"
+        candidate = dict(url="https://github.com/jason22432150/CI-AutoPilot/actions/runs/20/artifacts/45",
+                         artifact_id=45, commit="b"*40, target="macos-arm64",
+                         digest="sha256:"+"c"*64, size=100)
+        self.app.update_events.put(("可用建置", candidate))
+        self.app.drain_update()
+        self.assertTrue(self.app.install_button.instate(["disabled"]))
+        self.app.build_info = dict(target="macos-arm64", commit="a"*40)
+        self.app.sync_prepare_button()
+        self.assertFalse(self.app.install_button.instate(["disabled"]))
+        panel.active = panel.config()
+        self.app.sync_prepare_button()
+        self.assertTrue(self.app.install_button.instate(["disabled"]))
+        panel.active = None
+        with patch("desktop.filedialog.askopenfilename", return_value="artifact.zip"), patch(
+                "desktop.filedialog.askdirectory", return_value=self.tmp.name), patch(
+                "desktop.messagebox.askyesno", return_value=True), patch("desktop.threading.Thread"):
+            self.app.start_install()
+        self.assertTrue(self.app.handoff_pending)
+        self.assertTrue(self.app.install_button.instate(["disabled"]))
+        pair = (Path(self.tmp.name) / "exe", Path(self.tmp.name) / "plan.json")
+        self.app.handoff_events.put((pair, candidate))
+        with patch("desktop.messagebox.askyesno", return_value=False), patch("desktop.launch_helper") as launch:
+            self.assertTrue(self.app.finish_install())
+            launch.assert_not_called()
+        self.assertFalse(self.app.handoff_pending)
+        self.assertFalse(self.errors)

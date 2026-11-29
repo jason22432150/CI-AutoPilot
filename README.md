@@ -165,3 +165,7 @@ macOS 兩種架構的打包流程在既有安全解壓測試通過後，對本�
 ### 獨立更新器執行入口（內部 Alpha）
 
 update_helper.py 會將目前完整 App 複製到獨立的 CI-AutoPilot-updater-* 目錄，建立不含 Token 的 plan.json；原 App 不修改。內部 --run-offline-update 僅允許 frozen 的獨立複本，核對計畫位置、平台、複本內嵌舊 Commit、安裝目錄及新 Commit，且每個計畫只能執行一次（started 保留，崩潰後不重播）。核心持有 desktop lifetime lock，重新取得 GitHub 授權及 CI/Artifact 資料，再進行更新交易。result.json 只記錄結果、Commit 及必要復原位置，不保存原始例外或 Token。五平台打包使用完整複製 App 的 --updater-self-test 驗證獨立執行環境與 Commit；單元測試模擬更新成功、忙碌、失敗、重播與錯誤計畫。尚未提供 GUI 啟動或自動關閉／重啟、未驗證真實安裝交易；計畫中斷或結果寫入失敗需人工檢查 journal。舊版及不遵守鎖協定的程序仍須先退出。不提供一般使用者自行執行內部安裝命令。
+
+### 實驗性 GUI 更新交接
+
+已知 CI Commit 的標準封裝 App、候選平台相符且所有專案停止時，才啟用「退出並安裝更新（實驗）」。先選原始 Artifact 與獨立更新器目錄，確認準備；背景驗證封裝及複製完整 App。完成後再次確認、重新檢查任務狀態並儲存設定，啟動獨立複本成功才退出 GUI。更新器等待原 PID 退出（Windows 使用 process handle，Unix 輪詢 PID，最多 60 秒），再取得 lifetime lock 及重新驗證 GitHub 候選。若等待逾時或鎖不可用，停止且不自動重試。結果以提示視窗及 result.json 呈現，需手動啟動新版，不會自動恢復監控。舊版／其他不遵守互斥的程序須由使用者先關閉；本功能尚未實機驗收，仍可選擇人工安裝。取消後獨立複本保留於所選目錄，可人工清理；不要刪除仍在執行的更新器或復原備份。

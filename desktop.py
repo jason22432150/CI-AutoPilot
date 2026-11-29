@@ -17,6 +17,7 @@ from version_info import read_build_info, build_label, check_update_candidate, S
 from artifact_verify import can_verify, verify_artifact
 from artifact_download import can_download, download_artifact, DownloadCancelled
 from update_prepare import installed_app, prepare_update
+from update_helper import prepare_helper, launch_helper, valid_commit
 from tray_bridge import TrayBridge, supported as tray_supported
 from agent_loop import State, validate_binding, loop
 from agent_lock import agent_lock, lock_directory, AgentBusy
@@ -738,6 +739,8 @@ class App:
         self.download_cancel = None
         self.download_progress = queue.Queue()
         self.preparing = False
+        self.handoff_events = queue.Queue()
+        self.handoff_pending = False
         self.install_path = installed_app()
         root.title("CI-AutoPilot · " + build_label(self.build_info))
         # Some native themes (notably Aqua) do not honor custom colors.
@@ -787,6 +790,11 @@ class App:
         self.cancel_download_button.pack(side="right")
         self.prepare_button = ActionButton(download_bar, text="備份並準備安裝", command=self.start_prepare, state="disabled")
         self.prepare_button.pack(side="right", padx=4)
+        install_bar = ttk.Frame(root, padding=(8, 0))
+        install_bar.pack(fill="x")
+        self.install_button = ActionButton(install_bar, text="退出並安裝更新（實驗）",
+                                           command=self.start_install, state="disabled")
+        self.install_button.pack(side="right")
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=8, pady=8)
         try:
@@ -851,9 +859,84 @@ class App:
         self.sync_prepare_button()
 
     def sync_prepare_button(self):
+        idle = not any(p.active or p.discovering for p in self.panels)
         self.prepare_button.set_enabled(bool(self.install_path and not self.update_pending
-                                             and can_download(self.update_candidate)
-                                             and not any(p.active or p.discovering for p in self.panels)))
+                                             and can_download(self.update_candidate) and idle))
+        self.install_button.set_enabled(self.can_install())
+
+    def can_install(self):
+        candidate = self.update_candidate
+        return bool(self.install_path and not self.update_pending and not self.handoff_pending
+                    and can_download(candidate) and valid_commit(self.build_info.get("commit"))
+                    and self.build_info["commit"] != candidate["commit"]
+                    and self.build_info["target"] == candidate["target"]
+                    and not any(p.active or p.discovering for p in self.panels))
+
+    def start_install(self):
+        if not self.can_install():
+            return
+        artifact = filedialog.askopenfilename(parent=self.root, title="選擇原始 GitHub Artifact ZIP",
+                                               filetypes=[("ZIP", "*.zip")])
+        if not artifact or not self.can_install():
+            return
+        parent = filedialog.askdirectory(parent=self.root, title="選擇獨立更新器存放目錄")
+        if not parent or not self.can_install():
+            return
+        candidate = dict(self.update_candidate)
+        if not messagebox.askyesno("準備實驗性更新",
+                "先停止所有專案及其他 CI-AutoPilot（含舊版）。將複製目前 App，重新驗證封裝。"
+                "更新會替換目前 App 並保留舊版；尚未完成實機驗收。確定準備？", parent=self.root):
+            return
+        if not self.can_install():
+            return
+        info, source = dict(self.build_info), self.install_path
+        self.handoff_pending = self.update_pending = True
+        for button in (self.update_button, self.download_button, self.verify_button,
+                       self.transfer_button, self.prepare_button, self.install_button):
+            button.set_enabled(False)
+        self.update_status.set("驗證封裝並準備獨立更新器…")
+        def worker():
+            try:
+                verify_artifact(artifact, candidate)
+                pair = prepare_helper(source, artifact, parent, info, candidate["commit"])
+                self.handoff_events.put((pair, candidate))
+            except Exception:
+                self.handoff_events.put((None, candidate))
+        threading.Thread(target=worker, daemon=False).start()
+
+    def finish_install(self):
+        try:
+            pair, candidate = self.handoff_events.get_nowait()
+        except queue.Empty:
+            return True
+        self.handoff_pending = self.update_pending = False
+        self.update_events.put(("獨立更新器已準備；尚未安裝" if pair else "準備更新器失敗", candidate))
+        self.drain_update()
+        if not pair:
+            return True
+        exe, plan = pair
+        if not self.can_install() or self.update_candidate != candidate:
+            self.update_status.set("專案或更新狀態已變更，未執行安裝；更新器目錄：" + str(plan.parent))
+            return True
+        if not messagebox.askyesno("確認退出並安裝",
+                "將儲存設定並關閉主程式，由獨立程序執行更新。"
+                "完成後請查看更新器結果，手動重新開啟 App。"
+                "\n更新器目錄：" + str(plan.parent), parent=self.root):
+            self.update_status.set("已取消安裝；更新器目錄：" + str(plan.parent))
+            return True
+        if not self.can_install() or self.update_candidate != candidate:
+            return True
+        try:
+            self.save()
+            launch_helper(exe, plan)
+        except Exception:
+            self.update_status.set("更新器啟動失敗；目前 App 未退出。更新器目錄：" + str(plan.parent))
+            return True
+        for panel in self.panels:
+            panel.stop(record=False)
+        self.tray.close()
+        self.root.destroy()
+        return False
 
     def open_update(self):
         if self.update_url:
@@ -1077,6 +1160,8 @@ class App:
             except tk.TclError:
                 return
         self.drain_update()
+        if not self.finish_install():
+            return
         for p in self.panels:
             p.drain()
         active = sum(p.active is not None for p in self.panels)
@@ -1086,6 +1171,9 @@ class App:
         self.root.after(200, self.drain)
 
     def close(self):
+        if self.handoff_pending:
+            messagebox.showinfo("更新準備中", "請等待獨立更新器準備完成後再結束程式。")
+            return
         if self.preparing:
             messagebox.showinfo("備份進行中", "請等待備份與驗證完成後再結束程式。")
             return
@@ -1168,9 +1256,23 @@ def run_desktop(home=None):
     return 0
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--run-offline-update":
+    if len(sys.argv) == 4 and sys.argv[1] == "--run-offline-update":
         from update_helper import run_helper
-        sys.exit(run_helper(sys.argv[2]))
+        try:
+            pid = int(sys.argv[3])
+        except ValueError:
+            sys.exit(2)
+        code = run_helper(sys.argv[2], pid)
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            messagebox.showinfo("CI-AutoPilot 更新結果",
+                ("更新及離線健康檢查完成；請手動開啟新版。" if code == 0 else
+                 "更新未確認成功；請檢查 result.json 與復原紀錄，不要直接重試。")
+                + "\n更新器目錄：" + str(Path(sys.argv[2]).parent), parent=root)
+        finally:
+            root.destroy()
+        sys.exit(code)
     if len(sys.argv) == 3 and sys.argv[1] == "--updater-self-test":
         import update_helper
         sys.exit(verify_build(sys.argv[2]))

@@ -1,9 +1,11 @@
-"""Isolated updater handoff. No GUI action starts it in this revision."""
+"""Isolated updater handoff with explicit GUI confirmation."""
 import json
 import os
 import shutil
 import sys
 import tempfile
+import subprocess
+import time
 from pathlib import Path
 
 from autopilot import GitHub, get_token
@@ -83,7 +85,70 @@ def write_result(root, result):
         os.fsync(file.fileno())
     os.replace(temp, root / "result.json")
 
-def run_helper(plan):
+def wait_for_parent(pid, timeout=60):
+    """Wait for the original process to exit, not merely its GUI to close."""
+    if type(pid) is not int or pid <= 0 or pid == os.getpid():
+        raise ValueError("Invalid original process")
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel.OpenProcess(0x00100000, False, pid)
+        if not handle:
+            if ctypes.get_last_error() == 87:
+                return
+            raise OSError("Cannot verify original process exit")
+        try:
+            if kernel.WaitForSingleObject(handle, int(timeout * 1000)) != 0:
+                raise TimeoutError("Original process did not exit")
+        finally:
+            kernel.CloseHandle(handle)
+        return
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Original process did not exit")
+        time.sleep(0.25)
+
+def launch_helper(exe, plan):
+    """Start copied app without shell or credentials on the command line."""
+    env = dict(os.environ)
+    for key in tuple(env):
+        if key.startswith("_PYI_"):
+            env.pop(key)
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    if sys.platform.startswith("linux"):
+        original = env.pop("LD_LIBRARY_PATH_ORIG", None)
+        if original is None:
+            env.pop("LD_LIBRARY_PATH", None)
+        else:
+            env["LD_LIBRARY_PATH"] = original
+    kwargs = dict(cwd=str(Path(plan).parent), env=env, stdin=subprocess.DEVNULL,
+                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if os.name == "nt":
+        # Frozen Windows sets a DLL search directory in the parent. Clear it
+        # while launching another bundle, then restore the original directory.
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        if not kernel.SetDllDirectoryW(None):
+            raise OSError("Cannot reset DLL search directory")
+        try:
+            return subprocess.Popen([str(exe), "--run-offline-update", str(plan), str(os.getpid())], **kwargs)
+        finally:
+            kernel.SetDllDirectoryW(str(sys._MEIPASS) if getattr(sys, "frozen", False) else None)
+    return subprocess.Popen([str(exe), "--run-offline-update", str(plan), str(os.getpid())],
+                            start_new_session=True, **kwargs)
+
+def run_helper(plan, parent_pid=None):
     """Run only from an explicitly prepared copy; never retry an old plan."""
     if not getattr(sys, "frozen", False):
         return 2
@@ -103,9 +168,13 @@ def run_helper(plan):
     result = dict(status="failed", old_commit=data["old_commit"], new_commit=data["new_commit"])
     code = 1
     try:
+        if parent_pid is not None:
+            wait_for_parent(parent_pid)
         work = install_candidate(GitHub(get_token()), artifact, live, info, data["new_commit"])
         result.update(status="verified", recovery_directory=str(work))
         code = 0
+    except TimeoutError:
+        result["status"] = "timeout"
     except DesktopBusy:
         result["status"] = "busy"
     except RecoveryRequired as exc:
