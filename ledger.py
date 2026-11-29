@@ -1,8 +1,9 @@
 """Atomic local receipt ledger, shared across app instances."""
 import json
+import secrets
 import sqlite3
 import time
-from native_host import HANDOFF_TTL, handoff_payload
+from native_host import HANDOFF_TTL, STATUS_TTL, canonical_url, handoff_payload
 from urllib.parse import urlsplit
 from projects import limits, monitor_options
 from autopilot import normalize_repo, parse_workflow_ids
@@ -41,11 +42,39 @@ class Ledger:
             db.execute("""CREATE TABLE IF NOT EXISTS browser_handoffs (
                 binding TEXT PRIMARY KEY, url TEXT NOT NULL UNIQUE,
                 message TEXT NOT NULL, expires REAL NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS active_turns (
+                binding TEXT PRIMARY KEY, turn_id TEXT NOT NULL UNIQUE,
+                url TEXT NOT NULL, expires REAL NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS status_inbox (
+                binding TEXT PRIMARY KEY, turn_id TEXT NOT NULL,
+                url TEXT NOT NULL, tag TEXT, reported_at REAL NOT NULL)""")
             db.commit()
             return db
         except Exception:
             db.close()
             raise
+
+    @staticmethod
+    def _clear_response_channel(db, key):
+        db.execute("DELETE FROM browser_handoffs WHERE binding=?", (key,))
+        db.execute("DELETE FROM active_turns WHERE binding=?", (key,))
+        db.execute("DELETE FROM status_inbox WHERE binding=?", (key,))
+
+    @staticmethod
+    def _open_turn(db, config):
+        """Issue one turn_id for the awaiting response.
+
+        Do not delete browser_handoffs here; claim_guarded may have just
+        inserted a one-shot Chrome payload in the same transaction.
+        """
+        key = binding(config)
+        url = canonical_url(config["url"])
+        db.execute("DELETE FROM active_turns WHERE binding=?", (key,))
+        db.execute("DELETE FROM status_inbox WHERE binding=?", (key,))
+        turn_id = secrets.token_hex(16)
+        db.execute("INSERT INTO active_turns(binding,turn_id,url,expires) VALUES (?,?,?,?)",
+                   (key, turn_id, url, time.time() + STATUS_TTL))
+        return turn_id
 
     @staticmethod
     def _checkpoint(db, config, phase):
@@ -55,7 +84,7 @@ class Ledger:
             ON CONFLICT(binding) DO UPDATE SET phase=excluded.phase,
             updated_at=CURRENT_TIMESTAMP""", (binding(config), phase))
         if phase != "awaiting_response":
-            db.execute("DELETE FROM browser_handoffs WHERE binding=?", (binding(config),))
+            Ledger._clear_response_channel(db, binding(config))
 
     def checkpoint(self, config, phase):
         db = self.connect()
@@ -84,7 +113,7 @@ class Ledger:
                     updated_at=CURRENT_TIMESTAMP WHERE binding=? AND phase='awaiting_response'""",
                     (binding(config),))
                 if result.rowcount == 1:
-                    db.execute("DELETE FROM browser_handoffs WHERE binding=?", (binding(config),))
+                    self._clear_response_channel(db, binding(config))
                 return result.rowcount == 1
         finally:
             db.close()
@@ -94,6 +123,37 @@ class Ledger:
         try:
             with db:
                 db.execute("DELETE FROM browser_handoffs WHERE binding=?", (binding(config),))
+        finally:
+            db.close()
+
+    def consume_status(self, config):
+        """Atomically take one Chrome-reported AUTO tag for this binding.
+
+        Returns (True, tag) once. tag may be None for an unparseable marker
+        (desktop must fail-closed). Returns (False, None) when empty.
+        """
+        db = self.connect()
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                key = binding(config)
+                row = db.execute("""SELECT s.tag FROM status_inbox s
+                    JOIN checkpoints c ON s.binding=c.binding
+                    WHERE s.binding=? AND c.phase='awaiting_response'""", (key,)).fetchone()
+                if not row:
+                    return False, None
+                db.execute("DELETE FROM status_inbox WHERE binding=?", (key,))
+                db.execute("DELETE FROM active_turns WHERE binding=?", (key,))
+                return True, row[0]
+        finally:
+            db.close()
+
+    def clear_response_channel(self, config):
+        """Drop pending turn/status when the desktop marker path wins."""
+        db = self.connect()
+        try:
+            with db:
+                self._clear_response_channel(db, binding(config))
         finally:
             db.close()
 
@@ -227,6 +287,7 @@ class Ledger:
                     ON CONFLICT(binding) DO UPDATE SET rounds=excluded.rounds,
                     failures=excluded.failures""", (binding(config), rounds, failures))
                 self._checkpoint(db, config, "awaiting_response")
+                self._open_turn(db, config)
                 return True, f"CI 續接 {rounds} 輪；連續非成功 {failures} 輪"
         finally:
             db.close()
@@ -250,12 +311,15 @@ class Ledger:
                 reason = self.blocked(config, rounds, failures)
                 if reason:
                     return False, reason
+                # Direct CONTINUE uses the desktop clipboard path; drop any unused
+                # Chrome payload from the previous awaiting turn.
                 db.execute("DELETE FROM browser_handoffs WHERE binding=?", (binding(config),))
                 rounds += 1
                 db.execute("""INSERT INTO budgets(binding,rounds,failures) VALUES (?,?,?)
                     ON CONFLICT(binding) DO UPDATE SET rounds=excluded.rounds,
                     failures=excluded.failures""", (binding(config), rounds, failures))
                 self._checkpoint(db, config, "awaiting_response")
+                self._open_turn(db, config)
                 return True, f"直接續接已領取；累計 {rounds} 輪；連續 CI 非成功 {failures} 輪"
         finally:
             db.close()

@@ -4,7 +4,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
-from native_host import (HEADER, HOST_NAME, MAX_FRAME, ProtocolError,
+from native_host import (CAPABILITIES, HEADER, HOST_NAME, MAX_FRAME, ProtocolError,
                          expected_origin, handshake, read_frame, serve, write_frame)
 
 EXT = "a" * 32
@@ -64,7 +64,7 @@ class TestNativeHost(unittest.TestCase):
         out.seek(0)
         self.assertEqual(read_frame(out), {
             "version": 1, "type": "hello_ack", "id": REQUEST["id"],
-            "host": HOST_NAME, "capabilities": ["hello"]})
+            "host": HOST_NAME, "capabilities": list(CAPABILITIES)})
         self.assertIsNone(read_frame(out))
 
     def test_real_process_binary_pipes(self):

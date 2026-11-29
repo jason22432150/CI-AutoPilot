@@ -222,7 +222,7 @@ CI 收據仍保留完整 SHA / Run ID / Attempt / Conclusion 供歷史查詢，�
 
 ### Chrome 一次性桌面交接（Phase 4）
 
-macOS 新增「交給 Chrome（一次性）」，沿用 CI 再驗證與原子收據交易，在同一 ledger 增加 browser_handoffs 表。有效期三分鐘、指定 canonical URL、僅 pending 回覆狀態可原子領取一次，停止或回填 WAIT_CI 撤銷未領取資料。Chrome Extension 0.1.2 的明確領取按鈕透過已配對 Host 取得續接文字及網址，僅填入 popup 自身欄位；不自動開啟或送出、不擷取對話。原桌面人工續接路徑保留。舊 Host 需解除註冊並從相符來源重裝。異常退出後未領取交接可能保留至逾時，不保證安全抹除 SQLite 內容。實機尚待驗收。詳見 [Native Messaging](docs/NATIVE-MESSAGING.md)。
+macOS 新增「交給 Chrome（一次性）」，沿用 CI 再驗證與原子收據交易，在同一 ledger 增加 browser_handoffs 表。有效期三分鐘、指定 canonical URL、僅 pending 回覆狀態可原子領取一次，停止或回填 WAIT_CI 撤銷未領取資料。Chrome Extension 0.1.3 的明確領取按鈕透過已配對 Host 取得續接文字、網址與 turn_id，僅填入 popup 自身欄位；使用者可貼上最終 AUTO 標記並回報桌面。不自動開啟送出、不擷取對話。原桌面人工續接路徑保留並可清除競爭中的 Chrome 狀態通道。舊 Host 需解除註冊並從相符來源重裝。異常退出後未領取交接可能保留至逾時，不保證安全抹除 SQLite 內容。實機尚待驗收。詳見 [Native Messaging](docs/NATIVE-MESSAGING.md) 與 [整合候選評估](docs/INTEGRATION-CANDIDATES.md)。
 
 ### CI 就緒自動開啟指定對話（可選）
 

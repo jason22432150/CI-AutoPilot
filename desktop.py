@@ -584,6 +584,7 @@ class ProjectPanel:
             cancel.wait(interval)
 
     def drain(self):
+        self.poll_remote_status()
         while True:
             try:
                 generation, kind, text = self.events.get_nowait()
@@ -802,6 +803,20 @@ class ProjectPanel:
         self.set_locked(True)
         self.open_manual_handoff(info)
 
+    def poll_remote_status(self):
+        """Apply one Chrome-reported AUTO tag; never treat handoff ACK as completion."""
+        if not self.active or self.active.get("_mode") == "agent":
+            return
+        try:
+            if self.app.ledger.load_checkpoint(self.active) != "awaiting_response":
+                return
+            accepted, tag = self.app.ledger.consume_status(self.active)
+        except Exception:
+            return
+        if accepted:
+            self.status.set("已收到 Chrome 回報的 AI 狀態")
+            self.apply_status_tag(tag, source="chrome")
+
     def apply_marker(self):
         if self.active and self.active.get("_mode") == "agent":
             return
@@ -809,10 +824,21 @@ class ProjectPanel:
             return
         tag = parse_status(self.marker.get())
         self.marker.delete(0, "end")
+        if self.active:
+            try:
+                # Desktop confirmation wins over a racing Chrome report.
+                self.app.ledger.clear_response_channel(self.active)
+            except Exception:
+                self.status.set("清除 Chrome 狀態通道失敗；請確認沒有重複回報")
+                return
+        self.apply_status_tag(tag, source="desktop")
+
+    def apply_status_tag(self, tag, source="desktop"):
         action = response_action(tag)
+        prefix = "Chrome 回報：" if source == "chrome" else ""
         if action == "stop":
             self.stop()
-            self.status.set("已停止：" + (tag or "無法辨識 AI 狀態"))
+            self.status.set("已停止：" + prefix + (tag or "無法辨識 AI 狀態"))
             if tag != "COMPLETED":
                 self.alert("任務需要確認", "AI 已要求停止或狀態無法辨識")
             else:

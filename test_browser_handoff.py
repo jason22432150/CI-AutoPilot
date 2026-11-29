@@ -26,7 +26,10 @@ class TestBrowserHandoff(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=4) as pool:
             replies = list(pool.map(lambda _: take_handoff(self.path, self.request)["handoff"], range(8)))
         self.assertEqual(sum(reply is not None for reply in replies), 1)
-        self.assertIn({"url":self.cfg["url"],"message":self.cfg["message"]}, replies)
+        taken = next(reply for reply in replies if reply is not None)
+        self.assertEqual(taken["url"], self.cfg["url"])
+        self.assertEqual(taken["message"], self.cfg["message"])
+        self.assertRegex(taken["turn_id"], r"^[0-9a-f]{32}$")
         self.assertFalse(self.db.claim_guarded(self.cfg,self.key,browser_handoff=True)[0])
 
     def test_stop_and_wait_ci_revoke(self):

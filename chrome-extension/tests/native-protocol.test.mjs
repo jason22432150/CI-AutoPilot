@@ -2,15 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { HOST, hello, verifyHello, take, verifyTake } from "../dist/native-protocol.js";
+import { CAPABILITIES, HOST, hello, verifyHello, take, verifyTake, report, verifyReport } from "../dist/native-protocol.js";
 const id = "0123456789abcdef".repeat(2);
 const req = hello(id);
-const ack = {version:1,type:"hello_ack",id,host:HOST,capabilities:["hello"]};
+const ack = {version:1,type:"hello_ack",id,host:HOST,capabilities:[...CAPABILITIES]};
 test("strict handshake version, ID and capability validation", () => {
   assert.doesNotThrow(() => verifyHello(ack,req));
   assert.throws(() => hello("bad"));
   for (const change of [{version:2},{type:"execute"},{id:"a".repeat(32)},
-                       {host:"wrong"},{capabilities:["hello","execute"]},{extra:1}])
+                       {host:"wrong"},{capabilities:["hello"]},{capabilities:["hello","execute","take_handoff"]},
+                       {extra:1}])
     assert.throws(() => verifyHello({...ack,...change},req));
   assert.throws(() => verifyHello(null,req));
 });
@@ -21,7 +22,8 @@ test("TypeScript request and real Python native host agree", () => {
   const header=Buffer.alloc(4);
   // CI tests this on Linux; Python tests cover native byte order on all OSes.
   header.writeUInt32LE(payload.length);
-  const run=spawnSync(process.env.PYTHON || "python", [path,"--extension-id",ext,
+  const python=process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
+  const run=spawnSync(python, [path,"--extension-id",ext,
     "chrome-extension://"+ext+"/"], {input:Buffer.concat([header,payload]),timeout:10000});
   assert.ifError(run.error);
   assert.equal(run.status,0);
@@ -30,14 +32,24 @@ test("TypeScript request and real Python native host agree", () => {
   verifyHello(JSON.parse(run.stdout.subarray(4).toString("utf8")),req);
 });
 
-test("handoff reply binds request ID and exact conversation; no automatic action", () => {
+test("handoff reply binds request ID, turn and exact conversation; no automatic action", () => {
   const req = take(id,"https://chatgpt.com/c/abc");
   const empty={version:1,type:"handoff_result",id,handoff:null};
   assert.equal(verifyTake(empty,req),null);
-  assert.deepEqual(verifyTake({...empty,handoff:{url:req.url,message:"繼續"}},req),
-                   {url:req.url,message:"繼續"});
+  const turn="f".repeat(32);
+  assert.deepEqual(verifyTake({...empty,handoff:{url:req.url,message:"繼續",turn_id:turn}},req),
+                   {url:req.url,message:"繼續",turn_id:turn});
   for (const bad of [{...empty,id:"b".repeat(32)},
-     {...empty,handoff:{url:"https://chatgpt.com/c/other",message:"繼續"}},
-     {...empty,handoff:{url:req.url,message:""}}])
+     {...empty,handoff:{url:"https://chatgpt.com/c/other",message:"繼續",turn_id:turn}},
+     {...empty,handoff:{url:req.url,message:"",turn_id:turn}},
+     {...empty,handoff:{url:req.url,message:"繼續",turn_id:"bad"}}])
     assert.throws(()=>verifyTake(bad,req));
+});
+
+test("status report binds turn_id and conversation; rejection is explicit", () => {
+  const req = report(id,"https://chatgpt.com/c/abc","f".repeat(32),"[AUTO:WAIT_CI]");
+  assert.equal(verifyReport({version:1,type:"status_ack",id,accepted:true},req),true);
+  assert.equal(verifyReport({version:1,type:"status_ack",id,accepted:false},req),false);
+  assert.throws(() => report(id,"https://chatgpt.com/c/abc","bad","[AUTO:WAIT_CI]"));
+  assert.throws(() => verifyReport({version:1,type:"status_ack",id:"b".repeat(32),accepted:true},req));
 });

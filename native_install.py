@@ -9,7 +9,7 @@ from pathlib import Path
 from native_host import HOST_NAME, expected_origin
 
 MANIFEST = HOST_NAME + ".json"
-DESCRIPTION = "CI-AutoPilot Web Companion (hello handshake only)"
+DESCRIPTION = "CI-AutoPilot Web Companion (hello, handoff, status report)"
 
 
 def paths(home):

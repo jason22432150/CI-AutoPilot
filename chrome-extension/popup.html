@@ -18,6 +18,9 @@
 <div class="actions"><button id="save" disabled>儲存設定</button><button id="clear" disabled>清除設定</button></div>
 <div class="actions"><button id="copy-id" disabled>複製 Extension ID</button><button id="test-host" disabled>測試本機 Host</button></div>
 <button id="take-handoff" disabled>領取桌面交接（指定對話）</button>
+<label for="marker">最終 AUTO 狀態標記</label>
+<textarea id="marker" rows="2" maxlength="500" placeholder="[AUTO:WAIT_CI]" disabled></textarea>
+<button id="report-status" disabled>回報狀態至桌面</button>
 <p id="status" role="status" aria-live="polite">載入設定中…</p>
-<footer>人工確認模式 · 不擷取回覆、不自動送出<br>Native Messaging · 一次性桌面交接。</footer>
+<footer>人工確認模式 · 不擷取回覆、不自動送出<br>Native Messaging · 交接與狀態回報。</footer>
 </main><script type="module" src="popup.js"></script></body></html>
