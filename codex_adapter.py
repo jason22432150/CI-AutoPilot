@@ -3,6 +3,7 @@ import argparse
 import os
 import re
 import shutil
+import sys
 import subprocess
 import tempfile
 from pathlib import Path
@@ -27,6 +28,33 @@ class TurnResult:
     status: str
     message: str = ""
 
+def find_codex():
+    """Resolve a native executable, including common Finder PATH omissions."""
+    candidate = shutil.which("codex")
+    if not candidate and sys.platform == "darwin":
+        candidate = next((p for p in ("/opt/homebrew/bin/codex", "/usr/local/bin/codex")
+                          if os.path.isfile(p) and os.access(p, os.X_OK)), None)
+    if not candidate:
+        raise RuntimeError("找不到 Codex CLI；請安裝原生執行檔並登入")
+    path = Path(candidate).resolve(strict=True)
+    if path.suffix.lower() in {".cmd", ".bat", ".ps1"}:
+        raise RuntimeError("請使用原生 Codex 執行檔，不使用 shell wrapper")
+    return path
+
+def probe_codex(executable):
+    """Only check local CLI startup/version; never invoke a model or read credentials."""
+    try:
+        result = subprocess.run([str(executable), "--version"], capture_output=True,
+                                encoding="utf-8", errors="replace", timeout=10,
+                                check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                                if os.name == "nt" else 0)
+    except (OSError, subprocess.SubprocessError):
+        raise RuntimeError("Codex 版本檢測失敗；請確認 CLI 安裝") from None
+    if result.returncode:
+        raise RuntimeError("Codex 版本檢測失敗；請確認 CLI 安裝")
+    match = re.search(r"\b\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?\b", result.stdout[:4096])
+    return match.group(0) if match else "版本未辨識"
+
 def command(executable, session, output, workspace_write=False):
     if not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", session):
         raise ValueError("請提供明確的 Codex Session UUID，不支援 --last 或 ChatGPT 網址")
@@ -45,10 +73,10 @@ def run_turn(workspace, session, prompt, *, workspace_write=False, timeout=600,
         raise ValueError("timeout 必須介於 30 至 3600 秒")
     if not prompt.strip() or len(prompt) > 2000:
         raise ValueError("續接訊息必須介於 1 至 2000 字元")
-    executable = executable or shutil.which("codex")
-    if not executable:
-        return TurnResult("HUMAN_REQUIRED", "找不到 Codex CLI；請先安裝並登入")
-    executable = Path(executable).resolve(strict=True)
+    try:
+        executable = Path(executable).resolve(strict=True) if executable else find_codex()
+    except (OSError, RuntimeError):
+        return TurnResult("HUMAN_REQUIRED", "找不到可用的原生 Codex CLI；請確認安裝")
     with tempfile.TemporaryDirectory(prefix="ci-autopilot-codex-") as directory:
         output = Path(directory) / "final.txt"
         args = command(executable, session, output, workspace_write)

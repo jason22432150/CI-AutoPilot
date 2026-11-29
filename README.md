@@ -79,3 +79,7 @@ Agent CLI 預設最多連續 5 次非成功 CI 續接（--max-failures 可設 1�
 ### Codex GUI（實驗性）
 
 每個專案分頁新增「Codex Agent 設定／啟動」，可選擇本機 Git 根目錄、指定 Session UUID 及 workspace-write（預設唯讀）。獨立於網頁手動續接按鈕；不需要 ChatGPT 網頁網址。使用專案既有 Workflow、輪詢、續接文字與輪數/連敗設定（Agent 上限各 100）。啟動需明確確認，設定保存於本機；不自動重啟。執行時鎖定設定及網頁狀態輸入，停止先取消並等待背景程序結束，期間不可移除分頁或直接退出。與 CLI 共用 Agent SQLite 狀態；同一 GUI 內阻止同 repo/branch、Agent Session 或工作區重複啟動，不保證不同應用程式實例的不同 Session 工作區隔離。Agent 需要本機 Git、原生 Codex CLI 已安裝且登入；GUI 打包包含 Adapter，不包含 Codex CLI。真實 Codex 執行、權限與跨平台實機仍待驗收；既有 ChatGPT 網頁對話不會被接管。
+
+### Agent 啟動前檢查
+
+GUI 與自動迴圈 CLI 在開始等待 CI 前驗證本機 Git 根目錄、origin、branch、Codex 原生執行檔及 CLI 版本；Finder 啟動時額外搜尋 Homebrew 標準路徑。取得 GitHub token 不等於 API 授權成功，首次查詢才驗證權限。版本檢測只執行 --version，不呼叫模型，不驗證 Codex 登入或 Session 是否存在。GUI 日誌提供失敗階段及輪數、CI 等待、Session 衝突等停止原因，不輸出原始命令 stderr、憑證或 AI 回覆。仍須在真實 Codex 環境完成驗收。

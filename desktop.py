@@ -11,7 +11,7 @@ from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, com
 from ledger import Ledger
 from notifications import notify
 from agent_loop import State, validate_binding, loop
-from codex_adapter import run_turn
+from codex_adapter import run_turn, find_codex, probe_codex
 from timing import response_action
 from projects import FIELDS, load_projects, save_projects, new_project, binding_conflict, limits, monitor_options
 
@@ -164,31 +164,46 @@ class ProjectPanel:
 
     def agent_worker(self, generation, cancel, cfg, ids):
         status = "HUMAN_REQUIRED"
+        stage = "本機 Git 工作區、分支與 origin"
+        def report(value):
+            self.events.put((generation, "poll", "Agent：" + value))
         try:
             workspace = validate_binding(cfg["repo"], cfg["branch"], ids,
                                          cfg["agent_workspace"], cfg["agent_session"])
             if cancel.is_set():
                 return
+            report("Git 工作區及 Repository 綁定已驗證")
+            stage = "Codex CLI 安裝及版本"
+            executable = find_codex()
+            report("Codex CLI 版本：" + probe_codex(executable))
+            if cancel.is_set():
+                return
+            stage = "GitHub 授權"
             github = GitHub(get_token())
+            report("已取得 GitHub 授權資料；尚未驗證 API 權限")
             interval, message = monitor_options(cfg)
             max_turns, max_failures = limits(cfg)
             write = cfg["agent_write"] == "1"
             session = cfg["agent_session"]
+            stage = "Session 持久化綁定"
             state = State(self.app.agent_path, session,
                           dict(repo=cfg["repo"].lower(), branch=cfg["branch"], ids=sorted(ids),
                                workspace=str(workspace), write=write, message=message))
-            def report(value):
-                self.events.put((generation, "poll", "Agent：" + value))
             def agent():
                 validate_binding(cfg["repo"], cfg["branch"], ids, workspace, session)
                 report("執行 Codex 回合…")
-                return run_turn(workspace, session, message, workspace_write=write, cancel=cancel)
+                result = run_turn(workspace, session, message, workspace_write=write,
+                                  cancel=cancel, executable=executable)
+                if result.status == "HUMAN_REQUIRED":
+                    report("Codex 需要確認；請在原 Session 檢查回覆、登入及權限")
+                return result
+            stage = "CI 查詢或 Agent 控制器"
             report("等待指定 CI 或恢復 Session…")
             status = loop(state, lambda: github.snapshot(cfg["repo"], cfg["branch"]),
                           ids, agent, cancel, max_turns=max_turns, max_failures=max_failures,
                           interval=interval, report=report)
         except Exception:
-            self.events.put((generation, "poll", "Agent 驗證或執行失敗；請檢查本機 Git、Codex、GitHub 授權與 Session 狀態"))
+            report("檢查失敗：" + stage + "；請確認對應設定後再啟動")
         finally:
             self.events.put((generation, "agent_done", status))
 

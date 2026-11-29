@@ -9,7 +9,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 from autopilot import GitHub, get_token, completed_key, retry_delay, STOP
-from codex_adapter import run_turn
+from codex_adapter import run_turn, find_codex, probe_codex
 
 def validate_binding(repo, branch, ids, workspace, session):
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
@@ -144,18 +144,28 @@ def loop(state, snapshot, ids, agent, cancel, *, max_turns=10, interval=30,
     while not cancel.is_set():
         phase, turns, baseline = state.current()
         if phase in STOP:
+            report("Session 已處於終止狀態：" + phase)
             return phase
-        if phase not in {"waiting", "continue"} or turns >= max_turns or state.failures() >= max_failures:
+        if phase not in {"waiting", "continue"}:
+            report("上次 Agent 執行尚未確認；禁止自動重播")
+            return "HUMAN_REQUIRED"
+        if turns >= max_turns:
+            report("已達自動續接輪數上限")
+            return "HUMAN_REQUIRED"
+        if state.failures() >= max_failures:
+            report("已達連續 CI 非成功上限")
             return "HUMAN_REQUIRED"
         ci_failed = None
         if phase == "waiting":
             result = wait_ready(snapshot, ids, baseline, cancel, interval, max_wait)
             if result is None:
+                report("CI 等待逾時、取消或查詢失敗；請確認 Workflow 狀態")
                 return "HUMAN_REQUIRED"
             key, observed = result
             # Revalidate after readiness and immediately before reservation.
             sha, runs = snapshot()
             if completed_key(ids, sha, runs) != key:
+                report("CI 在續接前發生變更；已安全停止")
                 return "HUMAN_REQUIRED"
             ci_failed = any(row[2] not in {"success", "neutral", "skipped"} for row in key[1])
             before = fingerprint(sha, runs, ids)
@@ -164,6 +174,7 @@ def loop(state, snapshot, ids, agent, cancel, *, max_turns=10, interval=30,
             before = fingerprint(sha, runs, ids)
         if cancel.is_set() or not state.reserve(phase, turns, before, max_turns,
                                                 ci_failed=ci_failed, max_failures=max_failures):
+            report("已取消、達上限或 Session 正由另一個程序操作")
             return "HUMAN_REQUIRED"
         # A crash here deliberately leaves a running reservation; do not replay.
         try:
@@ -211,6 +222,8 @@ def main():
             raise ValueError("Invalid loop limits")
         if not args.message.strip() or len(args.message) > 2000:
             raise ValueError("Invalid continuation message")
+        executable = find_codex()
+        print("Codex CLI: " + probe_codex(executable))
         github = GitHub(get_token())
         state = State(Path.home() / ".ci-autopilot-agent.sqlite3", args.session,
                       dict(repo=args.repo.lower(), branch=args.branch, ids=sorted(ids),
@@ -219,7 +232,7 @@ def main():
         def agent():
             validate_binding(args.repo, args.branch, ids, workspace, args.session)
             return run_turn(workspace, args.session, args.message,
-                            workspace_write=args.workspace_write, cancel=cancel)
+                            workspace_write=args.workspace_write, cancel=cancel, executable=executable)
         status = loop(state, lambda: github.snapshot(args.repo, args.branch), ids, agent,
                       cancel, max_turns=args.max_turns, interval=args.interval,
                       max_wait=args.max_wait, max_failures=args.max_failures)
