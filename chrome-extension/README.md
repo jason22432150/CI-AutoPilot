@@ -21,3 +21,11 @@ Manifest V3 / TypeScript，僅提供使用者確認的既有 ChatGPT 對話切�
 ## Phase 2 通訊協定（原型）
 
 新增 Python Native Messaging host 與 TypeScript 握手驗證；僅支援 hello，尚未註冊至 Chrome、未申請 nativeMessaging 權限、未接桌面任務。詳見 [通訊規格](../docs/NATIVE-MESSAGING.md)。
+
+## Phase 3（macOS Host 註冊與握手）
+
+擴充功能 0.1.1 新增「複製 Extension ID」與「測試本機 Host」，需要 nativeMessaging 權限。先使用相同固定目錄載入新版本並重新載入擴充功能，確認 ID。下載相同 Commit 的專案來源（native_install.py、native_host.py），在該目錄以已安裝的 Python 3.12 執行：
+
+`python3 native_install.py install --extension-id YOUR_EXTENSION_ID`
+
+將 YOUR_EXTENSION_ID 換成擴充功能複製的 32 字元 ID。此命令只在目前 macOS 帳號註冊 Chrome Host、建立固定本機 launcher 及 host 程式，不需要 sudo，不操作 ChatGPT、不安裝 Agent。接著點「測試本機 Host」。若失敗，確認 ID、來源版本與 Python 路徑；不要停用 Chrome 安全設定。卸載使用 `python3 native_install.py uninstall --extension-id YOUR_EXTENSION_ID`，只移除相符的本專案 Host。安裝使用當前 Python 的絕對路徑，請勿刪除或移動該 Python；暫不支援 Windows/Linux 註冊或 frozen App 內建 host。舊版 Alpha 1 的無 Native Messaging 說明適用於原版。此階段仍須實際 Chrome 驗收，僅 hello，沒有桌面任務交換。

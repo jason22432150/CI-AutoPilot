@@ -215,3 +215,7 @@ CI 收據仍保留完整 SHA / Run ID / Attempt / Conclusion 供歷史查詢，�
 ### Native Messaging 第二階段：通訊原型
 
 新增 native_host.py 的二進位 framing、指定 Extension ID／origin 驗證、16 KiB 限制、版本化 hello 握手，以及 TypeScript 回覆驗證。三平台 Python subprocess 測試與 Linux Node→Python 真實 pipe 相容性測試；尚未安裝原生 host、未連線實際 Chrome、未傳輸任務或操作對話。下一步為明確的本機配對、註冊及卸載，完整規格見 [Native Messaging](docs/NATIVE-MESSAGING.md)。
+
+### Native Messaging 第三階段：macOS 配對與註冊
+
+新增 native_install.py，目前帳號的 Chrome 原生主機註冊與解除註冊，固定 Extension ID、絕對 Python 路徑及私有複本，不覆蓋同名 Host。Chrome Extension 0.1.1 新增 nativeMessaging 權限及「複製 Extension ID／測試本機 Host」。測試僅版本化 hello；未交換桌面任務或 ChatGPT 回覆，尚待真實 Chrome 驗收。詳見 [安裝說明](chrome-extension/README.md) 及 [通訊規格](docs/NATIVE-MESSAGING.md)。

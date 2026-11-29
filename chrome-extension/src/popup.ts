@@ -1,5 +1,7 @@
 import { conversationUrl, handoff, settings, type Browser, type Tab } from "./core.js";
+import { HOST, hello, verifyHello } from "./native-protocol.js";
 declare const chrome: {
+  runtime: {id: string; sendNativeMessage(host: string, request: unknown): Promise<unknown>};
   tabs: {
     query(query: {url?: string; active?: boolean; currentWindow?: boolean}): Promise<Tab[]>;
     get(id: number): Promise<Tab>;
@@ -71,6 +73,25 @@ bind("open", async () => {
 bind("copy", async () => {
   await handoff(browser, settings(url.value, message.value), true);
   report("已複製並開啟對話；請自行確認、貼上並送出。");
+});
+bind("copy-id", async () => {
+  await navigator.clipboard.writeText(chrome.runtime.id);
+  report("已複製 Extension ID；請用此 ID 註冊本機 Host。");
+});
+bind("test-host", async () => {
+  report("測試本機 Native Messaging Host…");
+  const request = hello(crypto.randomUUID().replace(/-/g, ""));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const response = await Promise.race([
+      chrome.runtime.sendNativeMessage(HOST, request),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), 5000); })
+    ]);
+    verifyHello(response, request);
+    report("Native Messaging 握手成功（僅連線測試，尚未接桌面任務）。");
+  } catch {
+    report("Host 未連線或握手失敗；請核對 Extension ID 與本機註冊。");
+  } finally { if (timer !== undefined) clearTimeout(timer); }
 });
 async function init() {
   setBusy(true);

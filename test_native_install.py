@@ -1,0 +1,85 @@
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from native_host import HOST_NAME, read_frame, write_frame, expected_origin
+from native_install import install, uninstall, paths
+
+EXT = "a" * 32
+REQ = {"version": 1, "type": "hello", "id": "0123456789abcdef" * 2}
+
+
+class TestNativeInstall(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="host test ' ")
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name).resolve()
+        self.manifest, self.private = paths(self.home)
+
+    def test_registration_and_removal(self):
+        self.assertEqual(install(self.home, EXT), self.manifest)
+        obj = json.loads(self.manifest.read_text())
+        self.assertEqual(obj["name"], HOST_NAME)
+        self.assertEqual(obj["allowed_origins"], [expected_origin(EXT)])
+        self.assertEqual(obj["path"], str(self.private / "launch"))
+        self.assertEqual(obj["type"], "stdio")
+        self.assertTrue((self.private / "native_host.py").is_file())
+        with self.assertRaises(FileExistsError):
+            install(self.home, EXT)
+        with self.assertRaises(ValueError):
+            uninstall(self.home, "b" * 32)
+        uninstall(self.home, EXT)
+        self.assertFalse(self.manifest.exists())
+        self.assertFalse(self.private.exists())
+        self.assertTrue(self.manifest.parent.is_dir())
+
+    def test_existing_manifest_is_preserved(self):
+        self.manifest.parent.mkdir(parents=True)
+        self.manifest.write_text("other registration")
+        with self.assertRaises(FileExistsError):
+            install(self.home, EXT)
+        self.assertEqual(self.manifest.read_text(), "other registration")
+        self.assertFalse(self.private.exists())
+
+    def test_modified_registration_and_extra_files_are_preserved(self):
+        install(self.home, EXT)
+        original = self.manifest.read_bytes()
+        self.manifest.write_text("{}")
+        with self.assertRaises(ValueError):
+            uninstall(self.home, EXT)
+        self.assertTrue(self.private.exists())
+        self.manifest.write_bytes(original)
+        extra = self.private / "unrelated"
+        extra.write_text("keep")
+        with self.assertRaises(ValueError):
+            uninstall(self.home, EXT)
+        self.assertTrue(extra.is_file())
+        self.assertTrue(self.manifest.exists())
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX symlinks")
+    def test_symlink_directory_is_rejected(self):
+        other = self.home / "other"
+        other.mkdir()
+        (self.home / "Library").symlink_to(other, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            install(self.home, EXT)
+        self.assertEqual(list(other.iterdir()), [])
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX launcher")
+    def test_installed_launcher_with_spaces_and_quotes(self):
+        install(self.home, EXT)
+        data = io.BytesIO()
+        write_frame(data, REQ)
+        proc = subprocess.run([str(self.private / "launch"), expected_origin(EXT)],
+                              input=data.getvalue(), capture_output=True, timeout=10)
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(proc.stderr, b"")
+        self.assertEqual(read_frame(io.BytesIO(proc.stdout))["id"], REQ["id"])
+        bad = subprocess.run([str(self.private / "launch"), expected_origin("b"*32)],
+                             input=data.getvalue(), capture_output=True, timeout=10)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertEqual(bad.stdout, b"")

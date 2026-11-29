@@ -32,3 +32,7 @@ The user approved a Chrome extension companion. Manifest V3 + TypeScript now pro
 ## Browser companion phase 2 (protocol)
 
 Source-mode one-shot Native Messaging handshake and cross-language contract tests implemented. No registered host, browser nativeMessaging permission or task exchange yet. See NATIVE-MESSAGING.md. Existing-conversation remote response transport remains blocked.
+
+## Browser companion phase 3 (macOS registration)
+
+Explicit source-mode user registration and uninstall, single allowed origin, popup ID copy and hello handshake test. No background worker or task transfer; no automatic sending or response retrieval. Actual Chrome acceptance pending. Native host installation is limited to macOS until further work.

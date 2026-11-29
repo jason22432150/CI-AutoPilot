@@ -53,7 +53,7 @@ test("navigation after copying cannot activate wrong tab", async () => {
 test("manifest permissions and build output", async () => {
   const m=JSON.parse(await readFile(new URL("../dist/manifest.json",import.meta.url),"utf8"));
   assert.equal(m.manifest_version,3);
-  assert.deepEqual(m.permissions,["storage","clipboardWrite"]);
+  assert.deepEqual(m.permissions,["storage","clipboardWrite","nativeMessaging"]);
   assert.deepEqual(m.host_permissions,["https://chatgpt.com/*"]);
   assert.equal(m.content_scripts,undefined);
   assert.equal(m.background,undefined);

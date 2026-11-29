@@ -1,4 +1,4 @@
-// Native Messaging handshake contract only; no browser permission or connection yet.
+// Native Messaging handshake contract; no task transfer.
 export const HOST = "io.github.jason22432150.ciautopilot";
 export const VERSION = 1;
 export interface Hello { version: 1; type: "hello"; id: string }
