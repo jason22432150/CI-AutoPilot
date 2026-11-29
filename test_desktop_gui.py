@@ -209,3 +209,17 @@ class TestDesktopGUI(unittest.TestCase):
         panel.drain()
         self.assertIn("new CI status", panel.log.get("1.0", "end"))
         self.assertFalse(self.errors)
+
+    def test_workflow_names_are_scoped_to_repo_and_generation(self):
+        panel = self.app.panels[0]
+        panel.events.put((panel.generation, "workflow_names", ("owner/repo", {1: "Rust backend CI"})))
+        panel.drain()
+        self.assertEqual(panel.workflow_label.get(), "Rust backend CI")
+        panel.fields["repo"].set("owner/other")
+        self.assertIn("名稱待查詢", panel.workflow_label.get())
+        panel.fields["repo"].set("owner/repo")
+        self.assertEqual(panel.workflow_label.get(), "Rust backend CI")
+        panel.events.put((panel.generation - 1, "workflow_names", ("owner/repo", {1: "stale"})))
+        panel.drain()
+        self.assertEqual(panel.workflow_label.get(), "Rust backend CI")
+        self.assertFalse(self.errors)

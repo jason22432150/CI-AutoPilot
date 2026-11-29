@@ -38,3 +38,21 @@ class TestDiscovery(unittest.TestCase):
         self.assertEqual([w["id"] for w in workflows], [2])
         with self.assertRaises(ValueError):
             github.discover("bad/repo/extra")
+
+    def test_recent_workflow_branches_is_bounded_sample(self):
+        github = GitHub("unused")
+        github.get = Mock(return_value={"workflow_runs": [
+            {"workflow_id": 2, "head_branch": "dev"},
+            {"workflow_id": 2, "head_branch": "dev"},
+            {"workflow_id": 2, "head_branch": "main"},
+            {"workflow_id": 3, "head_branch": None},
+        ]})
+        self.assertEqual(github.recent_workflow_branches("owner/repo"), {2: ["dev", "main"]})
+        github.get.assert_called_once_with("/repos/owner/repo/actions/runs", {"per_page": 100, "page": 1})
+
+    def test_branch_advice_does_not_claim_unsupported_branch(self):
+        from autopilot import branch_advice
+        self.assertIn("不代表無法觸發", branch_advice("master", {1}, {1: ["dev"]}))
+        self.assertIn("不保證", branch_advice("dev", {1}, {1: ["dev"]}))
+        self.assertIn("無法取得", branch_advice("dev", {1}, None))
+        self.assertIn("至少", branch_advice("dev", set(), {}))

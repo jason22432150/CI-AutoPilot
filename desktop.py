@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
 import webbrowser
-from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay, normalize_repo, parse_workflow_ids, workflow_summary
+from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay, normalize_repo, parse_workflow_ids, workflow_summary, branch_advice
 from ledger import Ledger
 from notifications import notify
 from app_icon import tk_icon
@@ -48,6 +48,9 @@ class ProjectPanel:
         self.discovering = False
         self.fields = {}
         self.entries = []
+        self.workflow_names = {}
+        self.workflow_names_repo = None
+        self.workflow_label = tk.StringVar(value="尚未取得 Workflow 名稱")
         frame = self.frame = ttk.Frame(app.tabs, padding=12)
         frame.columnconfigure(1, weight=1)
         labels = [("repo", "GitHub 專案網址／名稱"), ("branch", "分支"),
@@ -56,9 +59,20 @@ class ProjectPanel:
             ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=5)
             var = tk.StringVar(value=config[key])
             self.fields[key] = var
-            entry = ttk.Entry(frame, textvariable=var)
-            entry.grid(row=row, column=1, sticky="ew", pady=5)
+            if key == "ids":
+                workflow_frame = ttk.Frame(frame)
+                workflow_frame.grid(row=row, column=1, sticky="ew", pady=5)
+                entry = ttk.Entry(workflow_frame, textvariable=var)
+                entry.pack(fill="x")
+                ttk.Label(workflow_frame, textvariable=self.workflow_label,
+                          wraplength=530).pack(anchor="w")
+            else:
+                entry = ttk.Entry(frame, textvariable=var)
+                entry.grid(row=row, column=1, sticky="ew", pady=5)
             self.entries.append(entry)
+        for key in ("repo", "ids"):
+            self.fields[key].trace_add("write", self.refresh_workflow_label)
+        self.refresh_workflow_label()
         budget_frame = ttk.Frame(frame)
         budget_frame.grid(row=8, column=1, sticky="e", pady=8)
         for key, label in (("max_rounds", "續接上限"), ("max_failures", "連敗上限")):
@@ -328,6 +342,25 @@ class ProjectPanel:
         threading.Thread(target=notify, args=(title, f"{name}：{body}"),
                          daemon=True).start()
 
+    def refresh_workflow_label(self, *_):
+        try:
+            repo = normalize_repo(self.fields["repo"].get()).casefold()
+            ids = parse_workflow_ids(self.fields["ids"].get())
+        except ValueError:
+            self.workflow_label.set("尚未選擇有效 Workflow")
+            return
+        names = self.workflow_names if self.workflow_names_repo == repo else {}
+        self.workflow_label.set("、".join(names.get(i, f"ID {i}（名稱待查詢）") for i in sorted(ids)))
+
+    def remember_workflow_names(self, repo, items):
+        repo = normalize_repo(repo).casefold()
+        if repo != self.workflow_names_repo:
+            self.workflow_names = {}
+            self.workflow_names_repo = repo
+        self.workflow_names.update({i: name for i, name in items.items()
+                                    if isinstance(name, str) and name.strip()})
+        self.refresh_workflow_label()
+
     def discover(self):
         if self.active or self.discovering:
             return
@@ -345,8 +378,13 @@ class ProjectPanel:
         self.status.set("查詢分支及 Workflow…")
         def worker():
             try:
-                data = GitHub(get_token()).discover(repo)
-                self.events.put((request_id, "discovered", (repo, data, None)))
+                github = GitHub(get_token())
+                branches, workflows = github.discover(repo)
+                try:
+                    recent = github.recent_workflow_branches(repo)
+                except Exception:
+                    recent = None
+                self.events.put((request_id, "discovered", (repo, (branches, workflows, recent), None)))
             except Exception as exc:
                 self.events.put((request_id, "discovered", (repo, None, str(exc))))
         threading.Thread(target=worker, daemon=True).start()
@@ -357,13 +395,14 @@ class ProjectPanel:
         if error:
             self.status.set("查詢失敗：" + error)
             return
-        branches, workflows = data
+        branches, workflows, recent = data
+        self.remember_workflow_names(repo, {w["id"]: w["name"] for w in workflows})
         self.status.set("請選擇分支及要等待的 Workflow")
         dialog = tk.Toplevel(self.frame)
         dialog.title("選擇 GitHub Actions")
         dialog.transient(self.app.root)
         dialog.grab_set()
-        dialog.geometry("620x420")
+        dialog.geometry("740x460")
         panel = ttk.Frame(dialog, padding=12)
         panel.pack(fill="both", expand=True)
         ttk.Label(panel, text="分支").pack(anchor="w")
@@ -374,11 +413,22 @@ class ProjectPanel:
         ttk.Label(panel, text="選取每次必須完成的 Workflow（可複選）").pack(anchor="w", pady=8)
         box = tk.Listbox(panel, selectmode="multiple", exportselection=False)
         box.pack(fill="both", expand=True)
-        selected = {x.strip() for x in self.fields["ids"].get().split(",")}
+        try:
+            selected = parse_workflow_ids(self.fields["ids"].get())
+        except ValueError:
+            selected = frozenset()
         for i, item in enumerate(workflows):
-            box.insert("end", f"{item['name']} ({item['id']})")
-            if str(item["id"]) in selected:
+            seen = (recent or {}).get(item["id"], [])
+            hint = "最近分支：" + "、".join(seen[:2]) if seen else "最近分支：未知"
+            box.insert("end", f"{item['name']} ({item['id']}) — {hint}")
+            if item["id"] in selected:
                 box.selection_set(i)
+        advice = tk.StringVar()
+        ttk.Label(panel, textvariable=advice, wraplength=680).pack(anchor="w", pady=6)
+        def refresh_advice(*_):
+            ids = {workflows[i]["id"] for i in box.curselection()}
+            advice.set(branch_advice(branch.get(), ids, recent))
+            apply_button.set_enabled(bool(ids) and branch.get() in branches)
         def apply():
             ids = [str(workflows[i]["id"]) for i in box.curselection()]
             if not ids or branch.get() not in branches:
@@ -386,9 +436,13 @@ class ProjectPanel:
                 return
             self.fields["branch"].set(branch.get())
             self.fields["ids"].set(",".join(ids))
-            self.status.set("已套用分支與 Workflow")
+            self.status.set("已套用分支與 Workflow；" + branch_advice(branch.get(), {int(i) for i in ids}, recent))
             dialog.destroy()
-        ttk.Button(panel, text="套用", command=apply).pack(anchor="e", pady=8)
+        apply_button = ActionButton(panel, text="套用", command=apply, state="disabled")
+        apply_button.pack(anchor="e", pady=8)
+        branch.trace_add("write", refresh_advice)
+        box.bind("<<ListboxSelect>>", refresh_advice)
+        refresh_advice()
 
     def reset_budget(self):
         if self.active:
@@ -460,10 +514,17 @@ class ProjectPanel:
         gate = Gate(ids)
         failures = 0
         consumed = None
+        last_names = {}
         while not cancel.is_set():
             try:
                 sha, runs = github.snapshot(cfg["repo"], cfg["branch"])
                 failures = 0
+                names = {run["workflow_id"]: run["name"] for run in runs
+                         if run.get("head_sha") == sha and run.get("workflow_id") in ids
+                         and isinstance(run.get("name"), str) and run["name"].strip()}
+                if names and names != last_names:
+                    self.events.put((generation, "workflow_names", (cfg["repo"], names)))
+                    last_names = names
                 summary = workflow_summary(ids, sha, runs)
                 ready = gate.observe(sha, runs)
                 key = gate.announced if ready else None
@@ -508,6 +569,9 @@ class ProjectPanel:
                     self.show_discovery(*text)
                 continue
             if generation != self.generation:
+                continue
+            if kind == "workflow_names":
+                self.remember_workflow_names(*text)
                 continue
             if kind == "agent_done":
                 cancelled = self.cancel is not None and self.cancel.is_set()

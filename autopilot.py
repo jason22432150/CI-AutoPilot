@@ -177,6 +177,20 @@ class GitHub:
         workflows.sort(key=lambda item: (item["name"].casefold(), item["id"]))
         return branches, workflows
 
+    def recent_workflow_branches(self, repo):
+        """Advisory sample only; absence is not proof of branch incompatibility."""
+        path = "/repos/" + normalize_repo(repo) + "/actions/runs"
+        data = self.get(path, {"per_page": 100, "page": 1})
+        result = {}
+        for run in data["workflow_runs"]:
+            workflow = run.get("workflow_id")
+            branch = run.get("head_branch")
+            if isinstance(workflow, int) and isinstance(branch, str) and branch:
+                names = result.setdefault(workflow, [])
+                if branch not in names:
+                    names.append(branch)
+        return result
+
     def snapshot(self, repo, branch):
         path = "/repos/" + normalize_repo(repo)
         ref = urllib.parse.quote(branch, safe="")
@@ -260,3 +274,14 @@ def workflow_summary(expected, sha, runs):
     if counts["missing"]:
         parts.append("請確認分支與 Workflow 觸發條件（也可能尚未觸發）")
     return "；".join(parts)
+
+def branch_advice(branch, selected, recent):
+    """Only flag absence within the limited recent sample."""
+    if not selected:
+        return "請至少選擇一個 Workflow"
+    if recent is None:
+        return "最近執行紀錄無法取得；仍可手動選擇"
+    missing = [str(i) for i in sorted(selected) if branch not in recent.get(i, ())]
+    if missing:
+        return "提醒：最近 100 筆執行未見此分支的 Workflow " + ", ".join(missing) + "；不代表無法觸發"
+    return "最近執行紀錄中已見所有選取 Workflow 在此分支執行；不保證每次 Commit 都會觸發"
