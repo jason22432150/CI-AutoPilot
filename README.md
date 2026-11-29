@@ -17,7 +17,7 @@
 
 相同 repo/branch 或 ChatGPT 對話只能有一個活躍任務，避免重複續接。完成通知後暫停輪詢；點擊續接前重新查詢 HEAD 與 CI，狀態變更即暫停。已領取的 CI 事件以本機 SQLite 收據保存（~/.ci-autopilot-receipts.sqlite3），重新啟動或不同程式實例也不重複領取；重新執行 Workflow 產生不同 attempt 時可再次通知。收據在複製前寫入，若後續剪貼簿或瀏覽器失敗，請自行手動續接，避免重複發送。第一次啟動仍會檢查當前 HEAD，即使 CI 已在啟動前完成。只支援 branch HEAD 的 workflow runs，不支援 PR merge SHA 或跨 commit 的下游 workflow。條件式未觸發的指定 workflow 會一直等待。暫時性網路錯誤、分支更新、部分 HTTP 5xx 及限流會依退避時間重試最多 5 次，遵守 Retry-After / RateLimit-Reset；等待超過一小時、憑證錯誤、權限問題或重試耗盡時暫停。分支及 Workflow 選單僅列出目前已啟用的 Workflow，不代表每次 push 都會觸發。
 網頁模式只提供使用者確認的續接操作，不擷取網頁輸出、不自動送出訊息。後續另行整合官方 Agent 無人值守模式。
-尚未完成三平台實機測試與安裝包。
+尚未完成三平台實機測試；自動打包工作流程已加入，實際產物需待 GitHub Actions 成功。
 
 ## Tests
 
@@ -39,3 +39,11 @@
 ### 桌面通知與背景監控
 
 每個專案可開關桌面通知（預設開啟）。CI 就緒、監控暫停、AI 停止或完成時發出簡短通知；通知不包含對話網址、Token、原始 API 錯誤或 AI 文字。macOS 使用 osascript、Windows 使用內建 Windows PowerShell 的 NotifyIcon、Linux 使用 notify-send（需桌面通知服務；部分發行版須另裝 libnotify 工具）。系統通知權限、勿擾模式及桌面環境可能阻擋通知；程式內仍保留狀態與提示音。通知屬 best-effort，尚未實機驗收。最小化後監控繼續；有活躍任務時關閉視窗會詢問最小化或離開。這不是系統匣常駐，關機、睡眠或真正結束程式時不保證繼續監控。
+
+### 下載測試版（開發中）
+
+在 Actions 的 Desktop packages 工作流程中，選擇成功的執行紀錄並下載對應平台 artifact，解壓外層後再解壓內部 zip / tar.gz。macOS 開啟 CI-AutoPilot.app；Windows 保留整個 CI-AutoPilot 資料夾並開啟其中的 exe；Linux 解壓後執行 CI-AutoPilot/CI-AutoPilot。打包內含 Python/Tkinter，不含 GitHub CLI；仍需事先使用 gh auth login 或提供環境變數 GH_TOKEN。Finder 啟動時會額外搜尋標準 Homebrew gh 路徑。Linux 以 Ubuntu 22.04 為基準，其他發行版相容性未驗證。macOS 尚未進行 Developer ID 簽章及 notarization，Windows 未做 Authenticode 簽章，可能出現系統安全警告；不要停用系統安全機制。SHA-256 檔可檢查下載完整性，不等於簽章驗證。
+
+打包提供 macOS arm64/x64、Windows x64、Linux arm64/x64 五種目標。工作流程在打包設定變更、版本 tag 或手動執行時觸發，避免每次小修改都重新打包。下載後的執行檔包含離線 --self-test，可驗證 Tcl、SQLite、狀態解析；並非 GUI 或真實 GitHub 驗收。
+
+主視窗提供活躍任務數及「專案總覽」，雙擊專案可切回其分頁。

@@ -3,6 +3,8 @@ import json
 import os
 import re
 import subprocess
+import shutil
+import sys
 import urllib.parse
 import urllib.request
 import urllib.error
@@ -41,9 +43,18 @@ def get_token():
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if token:
         return token.strip()
+    gh = shutil.which("gh")
+    if not gh and sys.platform == "darwin":
+        # Finder-launched apps may not inherit the Homebrew shell PATH.
+        gh = next((path for path in ("/opt/homebrew/bin/gh", "/usr/local/bin/gh")
+                   if os.path.isfile(path) and os.access(path, os.X_OK)), None)
+    if not gh:
+        raise RuntimeError("找不到 GitHub CLI；請安裝 gh 並登入，或設定 GH_TOKEN")
     try:
-        p = subprocess.run(["gh", "auth", "token"], capture_output=True,
-                           text=True, timeout=10, check=True)
+        p = subprocess.run([gh, "auth", "token"], capture_output=True,
+                           text=True, timeout=10, check=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                           if os.name == "nt" else 0)
         if p.stdout.strip():
             return p.stdout.strip()
     except (OSError, subprocess.SubprocessError):

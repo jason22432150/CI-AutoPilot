@@ -1,0 +1,64 @@
+"""Build a native local distributable and verify its frozen runtime."""
+import argparse
+import hashlib
+import platform
+import shutil
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+def target():
+    os_name = {"darwin": "macos", "win32": "windows", "linux": "linux"}.get(sys.platform)
+    arch = {"amd64": "x64", "x86_64": "x64", "aarch64": "arm64",
+            "arm64": "arm64"}.get(platform.machine().lower())
+    if not os_name or not arch:
+        raise RuntimeError("Unsupported build platform")
+    return f"{os_name}-{arch}"
+
+def build(expected):
+    actual = target()
+    if expected != actual:
+        raise RuntimeError(f"Expected {expected}, running on {actual}")
+    dist = ROOT / "dist"
+    out = ROOT / "packages"
+    out.mkdir(exist_ok=True)
+    args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
+            "--onedir", "--name", "CI-AutoPilot"]
+    if sys.platform in ("darwin", "win32"):
+        args.append("--windowed")
+    if sys.platform == "darwin":
+        args.extend(["--osx-bundle-identifier", "io.github.jason22432150.ciautopilot"])
+    subprocess.run(args + ["desktop.py"], cwd=ROOT, check=True)
+    directory = dist / "CI-AutoPilot"
+    if sys.platform == "darwin":
+        directory = dist / "CI-AutoPilot.app"
+        executable = directory / "Contents" / "MacOS" / "CI-AutoPilot"
+    elif sys.platform == "win32":
+        executable = directory / "CI-AutoPilot.exe"
+    else:
+        executable = directory / "CI-AutoPilot"
+    subprocess.run([str(executable), "--self-test"], check=True, timeout=60)
+    stem = out / f"CI-AutoPilot-{actual}"
+    if sys.platform == "darwin":
+        archive = stem.with_suffix(".zip")
+        subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent",
+                        str(directory), str(archive)], check=True)
+    elif sys.platform == "win32":
+        archive = Path(shutil.make_archive(str(stem), "zip", dist, directory.name))
+    else:
+        archive = stem.with_suffix(".tar.gz")
+        with tarfile.open(archive, "w:gz") as handle:
+            handle.add(directory, arcname=directory.name)
+    with archive.open("rb") as handle:
+        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+    archive.with_name(archive.name + ".sha256").write_text(
+        f"{digest}  {archive.name}\n", encoding="ascii")
+    print(archive)
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--target", default=target())
+    build(parser.parse_args().target)

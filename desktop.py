@@ -1,5 +1,7 @@
 """Multi-project local desktop UI."""
 import queue
+import sys
+import sqlite3
 import threading
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -439,6 +441,11 @@ class App:
         ttk.Button(toolbar, text="儲存設定", command=self.save_ui).pack(side="left")
         ttk.Button(toolbar, text="全部停止", command=self.stop_all).pack(side="right")
         ttk.Button(toolbar, text="最小化", command=root.iconify).pack(side="right", padx=5)
+        self.overview = tk.StringVar(value="")
+        summary_bar = ttk.Frame(root, padding=(8, 0))
+        summary_bar.pack(fill="x")
+        ttk.Label(summary_bar, textvariable=self.overview).pack(side="left")
+        ttk.Button(summary_bar, text="專案總覽", command=self.show_overview).pack(side="right")
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=8, pady=8)
         try:
@@ -465,6 +472,45 @@ class App:
         repo = panel.config()["repo"] or "新專案"
         prefix = "✓ " if panel.ready else "● " if panel.active else ""
         self.tabs.tab(panel.frame, text=prefix + repo.split("/")[-1])
+
+    def show_overview(self):
+        dialog = tk.Toplevel(self.root)
+        dialog.title("專案監控總覽")
+        dialog.geometry("820x360")
+        view = ttk.Treeview(dialog, columns=("repo", "branch", "status"), show="headings")
+        for key, label, width in (("repo", "專案", 200), ("branch", "分支", 170),
+                                  ("status", "目前狀態", 400)):
+            view.heading(key, text=label)
+            view.column(key, width=width)
+        scroll = ttk.Scrollbar(dialog, orient="vertical", command=view.yview)
+        view.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        view.pack(side="left", fill="both", expand=True)
+        def refresh():
+            if not dialog.winfo_exists():
+                return
+            current = {p.id for p in self.panels}
+            for item in view.get_children():
+                if item not in current:
+                    view.delete(item)
+            for p in self.panels:
+                cfg = p.config()
+                values = (cfg["repo"] or "新專案", cfg["branch"], p.status.get())
+                if view.exists(p.id):
+                    view.item(p.id, values=values)
+                else:
+                    view.insert("", "end", iid=p.id, values=values)
+            dialog.after(1000, refresh)
+        def select(event):
+            selected = view.selection()
+            if selected:
+                for p in self.panels:
+                    if p.id == selected[0]:
+                        self.tabs.select(p.frame)
+                        dialog.destroy()
+                        return
+        view.bind("<Double-1>", select)
+        refresh()
 
     def remove(self):
         selected = self.tabs.select()
@@ -497,6 +543,9 @@ class App:
     def drain(self):
         for p in self.panels:
             p.drain()
+        active = sum(p.active is not None for p in self.panels)
+        ready = sum(p.ready for p in self.panels)
+        self.overview.set(f"專案 {len(self.panels)} 個｜活躍 {active} 個（CI 就緒 {ready} 個）")
         self.root.after(200, self.drain)
 
     def close(self):
@@ -517,7 +566,21 @@ class App:
             p.stop(record=False)
         self.root.destroy()
 
+def self_test():
+    """Verify frozen runtime components without network, display or user files."""
+    tcl = tk.Tcl()
+    if not tcl.eval("info patchlevel"):
+        raise RuntimeError("Tcl unavailable")
+    with sqlite3.connect(":memory:") as db:
+        if db.execute("SELECT 1").fetchone() != (1,):
+            raise RuntimeError("SQLite unavailable")
+    if parse_status("[AUTO:WAIT_CI]") != "WAIT_CI":
+        raise RuntimeError("Status parser unavailable")
+    return 0
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--self-test"]:
+        sys.exit(self_test())
     root = tk.Tk()
     App(root)
     root.mainloop()
