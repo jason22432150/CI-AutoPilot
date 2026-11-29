@@ -59,3 +59,24 @@ CI 的 mock/GUI/離線 smoke test 不替代上述真實帳號與實機測試。�
 ## 下一階段：核心續接驗收
 
 優先使用可獨立測試的對話及已完成 CI 的測試專案（不修改正式開發工作區）。選擇分支及 Workflow、確認 CI 就緒後按「複製繼續並開啟對話」，核對剪貼簿與指定對話；自行送出測試文字並人工回填最後一行停止 marker，確認停止。重新開啟 App 核對設定與續接收據保留、未自動啟動。這是人工確認流程，不是網頁全自動續接。實驗性 Codex 模式另使用獨立 Session 與唯讀測試工作區驗收，不可將網頁對話 UUID 當 Codex Session。
+
+## macOS 核心 Web 續接實機驗收（2026-11-29，使用者回報）
+
+第二階段沿用第一階段指定的 ca1d309 測試版本，使用者回報八項全部通過。
+
+| 項目 | 結果 |
+|---|---|
+| 開始監控，正確偵測 CI 全部完成 | PASS |
+| 複製繼續並開啟對話按鈕啟用 | PASS |
+| 開啟指定 ChatGPT 對話 | PASS |
+| 剪貼簿包含設定的續接文字 | PASS |
+| 手動貼上文字並送出 | PASS |
+| 回填 COMPLETED 標記後停止監控 | PASS |
+| 重啟 App 後保留續接紀錄 | PASS |
+| 重啟後沒有自動續接 | PASS |
+
+兩階段共 16 項操作通過；本次沒有證明網頁自動送出或回覆擷取，也未驗證 CI 失敗／重跑、通知去重、Codex Agent 真實執行、自動更新交易或其他平台實機。
+
+### 第三階段：Codex Agent 最小風險驗收
+
+使用已完成 CI 的獨立測試 repository 與相同 branch 的本機 Git checkout。先執行 codex --version 確認原生 CLI，再確認 Codex 自身登入及獨立 Session 已存在。不要使用既有正式開發 Session 或 ChatGPT 網頁對話 ID。新 Session 請明確限制只回覆測試完成、不修改檔案、不執行外部工具、不提交或 push。GUI 選擇相同 repo/branch/workflow、設定最大輪數 1、唯讀（不勾 workspace-write）、填入測試 Session 和本機 Git 根目錄。確認啟動後應先驗證 Git 綁定與 CLI、等待 CI，再執行一次 Codex 續接；核對 Session 結果及最後 COMPLETED 狀態、程式停止且無檔案變更。若 CLI 失敗、Session 不存在或需要權限，停止並回報，勿自動重試或開啟更高權限。真實模型回合可能消耗額度。

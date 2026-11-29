@@ -3,36 +3,6 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - build_package.py
-      - app_icon.py
-      - tray_bridge.py
-      - mac_menu.py
-      - requirements-macos.txt
-      - desktop.py
-      - autopilot.py
-      - ledger.py
-      - agent_loop.py
-      - agent_lock.py
-      - agent_process.py
-      - console_output.py
-      - codex_adapter.py
-      - projects.py
-      - 'test_*.py'
-      - requirements-build.txt
-      - requirements.txt
-      - github_tls.py
-      - version_info.py
-      - artifact_verify.py
-      - artifact_download.py
-      - update_prepare.py
-      - update_swap.py
-      - update_stage.py
-      - desktop_lock.py
-      - update_install.py
-      - macos_package.py
-      - update_helper.py
-      - .github/workflows/packages.yml
     tags: ['v*']
 permissions:
   contents: read

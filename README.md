@@ -44,7 +44,7 @@
 
 在 Actions 的 Desktop packages 工作流程中，選擇成功的執行紀錄並下載對應平台 artifact，解壓外層後再解壓內部 zip / tar.gz。macOS 開啟 CI-AutoPilot.app；Windows 保留整個 CI-AutoPilot 資料夾並開啟其中的 exe；Linux 解壓後執行 CI-AutoPilot/CI-AutoPilot。打包內含 Python/Tkinter，不含 GitHub CLI；仍需事先使用 gh auth login 或提供環境變數 GH_TOKEN。Finder 啟動時會額外搜尋標準 Homebrew gh 路徑。Linux 以 Ubuntu 22.04 為基準，其他發行版相容性未驗證。macOS 尚未進行 Developer ID 簽章及 notarization，Windows 未做 Authenticode 簽章，可能出現系統安全警告；不要停用系統安全機制。SHA-256 檔可檢查下載完整性，不等於簽章驗證。
 
-打包提供 macOS arm64/x64、Windows x64、Linux arm64/x64 五種目標。工作流程在打包設定變更、版本 tag 或手動執行時觸發，避免每次小修改都重新打包。下載後的執行檔包含離線 --self-test，可驗證 Tcl、SQLite、狀態解析；並非 GUI 或真實 GitHub 驗收。
+打包提供 macOS arm64/x64、Windows x64、Linux arm64/x64 五種目標。工作流程在每次 main push、版本 tag 或手動執行時觸發，包含文件更新；確保嚴格依 main HEAD 檢查更新的程式有相符產物。這會增加文件更新的 CI 用量。下載後的執行檔包含離線 --self-test，可驗證 Tcl、SQLite、狀態解析；並非 GUI 或真實 GitHub 驗收。
 
 主視窗提供活躍任務數及「專案總覽」，雙擊專案可切回其分頁。
 
@@ -124,7 +124,7 @@ GitHub API 連線使用 Python 嚴格 TLS 憑證及主機名稱驗證。預設�
 
 ### Alpha 版本識別及手動更新檢查
 
-App 標題顯示 0.1.0-alpha、建置 Commit（CI checkout SHA）及平台。CI 打包會驗證 GITHUB_SHA 與 Git HEAD 一致並嵌入版本資訊；本機或來源碼執行顯示 Commit 未知，不假稱正式建置。按「檢查更新」才透過原有 GitHub 讀取授權查詢本專案 main HEAD、兩個 Workflow 最新匹配 Run 及對應平台未過期 Artifact；已知本機 Commit 時確認 main 為其後代，並在推薦前再次確認 HEAD。若目前 main 未通過兩個 Workflow（例如文件更新不觸發打包），不推薦較舊封裝。查詢不修改設定、不自動下載、不自動安裝、不啟動程式；使用者明確點「開啟下載頁」才開啟 GitHub。此為 Alpha CI 建置檢查，非正式 Release 自動更新器，仍需實機驗收。
+App 標題顯示 0.1.0-alpha、建置 Commit（CI checkout SHA）及平台。CI 打包會驗證 GITHUB_SHA 與 Git HEAD 一致並嵌入版本資訊；本機或來源碼執行顯示 Commit 未知，不假稱正式建置。按「檢查更新」才透過原有 GitHub 讀取授權查詢本專案 main HEAD、兩個 Workflow 最新匹配 Run 及對應平台未過期 Artifact；已知本機 Commit 時確認 main 為其後代，並在推薦前再次確認 HEAD。若目前 main 尚未通過兩個 Workflow，不推薦較舊封裝。查詢不修改設定、不自動下載、不自動安裝、不啟動程式；使用者明確點「開啟下載頁」才開啟 GitHub。此為 Alpha CI 建置檢查，非正式 Release 自動更新器，仍需實機驗收。
 
 ### 手動下載檔完整性驗證
 
@@ -181,3 +181,7 @@ update_helper.py 會將目前完整 App 複製到獨立的 CI-AutoPilot-updater-
 ### macOS 原生 Menu Bar（實驗性）
 
 macOS 新增「啟用選單列」，使用 PyObjC Cocoa NSStatusBar，保留 Dock 與 Tk 主視窗。選單列顯示 CI 活躍／就緒數量，選單顯示總專案數、開啟主視窗、全部停止、結束程式；不顯示私人 repo 名稱或對話網址。Cocoa action 只寫入事件佇列，Tk 主執行緒沿用既有停止／退出保護，不啟動第二個 Cocoa event loop。原生 backend 無法初始化時退回 Dock 最小化。macOS 打包包含固定版本 pyobjc-core / pyobjc-framework-Cocoa 12.2.2；來源碼模式可選用 requirements-macos.txt。原生 GUI CI 驗證 status item 建立、計數、action dispatch、重複啟用及移除；封裝 smoke test 檢查 backend 可載入。此為可選功能，不是開機自動啟動或睡眠後持續監控；macOS Commit ca1d309 的選單列啟用、最小化、恢復、監控數字更新及全部停止已獲使用者實機回報通過（8/8），詳見 [Alpha 驗收清單](docs/ALPHA-ACCEPTANCE.md)。結束程式與其餘未回報項目仍待驗收。Windows/Linux 原有系統匣不變。
+
+### macOS 核心續接實機驗收
+
+ca1d309 的使用者回報兩階段共 16/16 項通過，包括 Menu Bar 基本操作、CI 全部完成判斷、剪貼簿與指定 ChatGPT 對話、人工送出與 COMPLETED 回填、重啟保留續接紀錄且不自動續接。詳見 [Alpha 驗收清單](docs/ALPHA-ACCEPTANCE.md)。Codex Agent、全自動網頁續接、自動更新交易與其他平台實機仍未驗收。網頁全自動續接目前未實現。
