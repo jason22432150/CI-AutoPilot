@@ -40,3 +40,7 @@ Explicit source-mode user registration and uninstall, single allowed origin, pop
 ## Browser companion phase 4 (task handoff)
 
 Explicit macOS desktop CI handoff is reserved together with the CI receipt, scoped to one canonical conversation URL and expires in three minutes. An explicit extension request consumes it once and populates popup fields; no page content access, sending or response retrieval. This is a local transport, not the missing remote ChatGPT transport. Real Chrome and desktop acceptance pending.
+
+## Optional automatic navigation
+
+The user explicitly requested automatic opening of the existing conversation. A per-session, default-off checkbox permits opening the canonical ChatGPT URL in the default browser on CI readiness, once per monitoring generation/key. No CI receipt, clipboard write, message submission, page content access or automatic response action occurs. A browser error leaves manual handoff available. This is one independently useful step, not the full closed loop. Official Apps SDK widget follow-up messages and model-invoked MCP tools are candidates for further evaluation, but their availability, approvals, existing-conversation binding and final-response semantics must be verified before integrating them. See https://developers.openai.com/plugins/reference and https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt .

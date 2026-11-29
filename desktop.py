@@ -10,6 +10,7 @@ from pathlib import Path
 import webbrowser
 from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay, normalize_repo, parse_workflow_ids, workflow_summary, branch_advice
 from ledger import Ledger
+from native_host import canonical_url
 from notifications import notify
 from app_icon import tk_icon
 from github_tls import bundled_context, tls_self_test
@@ -52,6 +53,8 @@ class ProjectPanel:
         self.ready = False
         self.ready_key = None
         self.browser_handoff = False
+        self.auto_opened_key = None
+        self.auto_open = tk.BooleanVar(value=False)
         self.active = None
         self.discovery_id = 0
         self.discovering = False
@@ -126,6 +129,10 @@ class ProjectPanel:
         self.next_button.pack(side="left")
         self.chrome_button = ActionButton(frame, text="交給 Chrome（一次性）",
             command=lambda: self.continue_chat(browser_handoff=True), state="disabled")
+        browser_options = ttk.Frame(frame)
+        browser_options.grid(row=13, column=0, columnspan=2, sticky="w", pady=4)
+        ttk.Checkbutton(browser_options, text="CI 就緒時自動開啟指定對話（僅本次工作階段）",
+                        variable=self.auto_open).pack(side="left")
         if sys.platform == "darwin":
             self.chrome_button.grid(row=12, column=0, columnspan=2, sticky="w", pady=4)
         ttk.Button(buttons, text="續接紀錄", command=self.show_history).pack(side="left", padx=4)
@@ -623,12 +630,29 @@ class ProjectPanel:
                 self.ready = True
                 self.next_button.set_enabled(True)
                 self.chrome_button.set_enabled(sys.platform == "darwin")
+                self.open_ready_dialog()
                 self.alert("CI 已全部完成", "請返回程式確認續接")
             elif kind == "error":
                 self.stop(phase="paused")
                 self.status.set("已暫停：" + text)
                 self.alert("監控已暫停", "請返回程式查看詳細原因")
             self.app.refresh_tab(self)
+
+    def open_ready_dialog(self):
+        """Opt-in navigation only; no receipt, clipboard, or message submission."""
+        if (not self.auto_open.get() or not self.ready or not self.active
+                or self.active.get("_mode") == "agent" or self.ready_key is None
+                or self.auto_opened_key == self.ready_key):
+            return
+        self.auto_opened_key = self.ready_key
+        try:
+            url = canonical_url(self.active["url"])
+            if webbrowser.open(url):
+                self.status.set("CI 已就緒；已要求開啟指定對話，仍需確認續接")
+            else:
+                self.status.set("CI 已就緒；未能開啟瀏覽器，請手動確認續接")
+        except Exception:
+            self.status.set("CI 已就緒；瀏覽器開啟失敗，請手動確認續接")
 
     def stop(self, record=True, phase="stopped", agent_finished=False):
         if self.active and self.active.get("_mode") == "agent" and not agent_finished:
@@ -665,6 +689,9 @@ class ProjectPanel:
         self.ready = False
         self.ready_key = None
         self.browser_handoff = False
+        self.auto_opened_key = None
+        if record:
+            self.auto_open.set(False)
         self.active = None
         self.last_log = None
         self.set_locked(False)

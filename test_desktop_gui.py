@@ -464,3 +464,43 @@ class TestDesktopGUI(unittest.TestCase):
         self.assertIsNone(take_handoff(self.ledger_path, request)["handoff"])
         panel.stop()
         self.assertFalse(self.errors)
+
+    def test_ready_auto_open_is_opt_in_navigation_only(self):
+        panel = self.app.panels[0]
+        key = ("abc", ((101, 1, "success"),))
+        panel.active = panel.config()
+        panel.set_locked(True)
+        self.assertFalse(panel.auto_open.get())
+        with patch("desktop.webbrowser.open", return_value=True) as browser:
+            panel.events.put((panel.generation, "ready", ("ready", key)))
+            panel.drain()
+            browser.assert_not_called()
+            panel.auto_open.set(True)
+            panel.events.put((panel.generation, "ready", ("ready", key)))
+            panel.drain()
+            panel.events.put((panel.generation, "ready", ("ready", key)))
+            panel.drain()
+            browser.assert_called_once_with(self.cfg["url"])
+        self.assertTrue(panel.ready)
+        self.assertTrue(panel.next_button.instate(["!disabled"]))
+        self.assertFalse(self.app.ledger.contains(self.cfg, key))
+        self.assertEqual(self.app.ledger.budget(self.cfg)[:2], (0, 0))
+        self.assertEqual(self.app.ledger.load_checkpoint(self.cfg), "ready")
+        panel.stop()
+        self.assertFalse(panel.auto_open.get())
+        self.assertFalse(self.errors)
+
+    def test_auto_open_failure_does_not_claim_or_disable_manual_handoff(self):
+        panel = self.app.panels[0]
+        panel.active = panel.config()
+        panel.auto_open.set(True)
+        key = ("abc", ((101, 1, "success"),))
+        with patch("desktop.webbrowser.open", side_effect=OSError("browser")) as browser:
+            panel.events.put((panel.generation, "ready", ("ready", key)))
+            panel.drain()
+            browser.assert_called_once()
+        self.assertTrue(panel.ready)
+        self.assertTrue(panel.next_button.instate(["!disabled"]))
+        self.assertFalse(self.app.ledger.contains(self.cfg, key))
+        self.assertIn("瀏覽器開啟失敗", panel.status.get())
+        self.assertFalse(self.errors)

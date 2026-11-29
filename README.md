@@ -223,3 +223,7 @@ CI 收據仍保留完整 SHA / Run ID / Attempt / Conclusion 供歷史查詢，�
 ### Chrome 一次性桌面交接（Phase 4）
 
 macOS 新增「交給 Chrome（一次性）」，沿用 CI 再驗證與原子收據交易，在同一 ledger 增加 browser_handoffs 表。有效期三分鐘、指定 canonical URL、僅 pending 回覆狀態可原子領取一次，停止或回填 WAIT_CI 撤銷未領取資料。Chrome Extension 0.1.2 的明確領取按鈕透過已配對 Host 取得續接文字及網址，僅填入 popup 自身欄位；不自動開啟或送出、不擷取對話。原桌面人工續接路徑保留。舊 Host 需解除註冊並從相符來源重裝。異常退出後未領取交接可能保留至逾時，不保證安全抹除 SQLite 內容。實機尚待驗收。詳見 [Native Messaging](docs/NATIVE-MESSAGING.md)。
+
+### CI 就緒自動開啟指定對話（可選）
+
+專案分頁新增預設關閉的「CI 就緒時自動開啟指定對話（僅本次工作階段）」；明確勾選後，既有監控判定全部指定 Workflow 就緒時，以系統預設瀏覽器開啟正規化指定 ChatGPT 對話網址，同一監控階段同一事件只嘗試一次。若希望使用 Chrome，請將 Chrome 設為系統預設瀏覽器。停止、暫停或重啟 App 不保留勾選；正常 WAIT_CI 續接保留本次工作階段選擇。不領取 CI、不寫入剪貼簿、不送出訊息、不讀取回覆；瀏覽器開啟失敗不影響人工續接按鈕。自動開啟僅是導航，不代表 Web 自動續接完成。
