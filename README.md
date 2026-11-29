@@ -219,3 +219,7 @@ CI 收據仍保留完整 SHA / Run ID / Attempt / Conclusion 供歷史查詢，�
 ### Native Messaging 第三階段：macOS 配對與註冊
 
 新增 native_install.py，目前帳號的 Chrome 原生主機註冊與解除註冊，固定 Extension ID、絕對 Python 路徑及私有複本，不覆蓋同名 Host。Chrome Extension 0.1.1 新增 nativeMessaging 權限及「複製 Extension ID／測試本機 Host」。測試僅版本化 hello；未交換桌面任務或 ChatGPT 回覆，尚待真實 Chrome 驗收。詳見 [安裝說明](chrome-extension/README.md) 及 [通訊規格](docs/NATIVE-MESSAGING.md)。
+
+### Chrome 一次性桌面交接（Phase 4）
+
+macOS 新增「交給 Chrome（一次性）」，沿用 CI 再驗證與原子收據交易，在同一 ledger 增加 browser_handoffs 表。有效期三分鐘、指定 canonical URL、僅 pending 回覆狀態可原子領取一次，停止或回填 WAIT_CI 撤銷未領取資料。Chrome Extension 0.1.2 的明確領取按鈕透過已配對 Host 取得續接文字及網址，僅填入 popup 自身欄位；不自動開啟或送出、不擷取對話。原桌面人工續接路徑保留。舊 Host 需解除註冊並從相符來源重裝。異常退出後未領取交接可能保留至逾時，不保證安全抹除 SQLite 內容。實機尚待驗收。詳見 [Native Messaging](docs/NATIVE-MESSAGING.md)。

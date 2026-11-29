@@ -1,8 +1,10 @@
 """Atomic local receipt ledger, shared across app instances."""
 import json
 import sqlite3
+import time
+from native_host import HANDOFF_TTL, handoff_payload
 from urllib.parse import urlsplit
-from projects import limits
+from projects import limits, monitor_options
 from autopilot import normalize_repo, parse_workflow_ids
 
 PHASES = {"monitoring", "ready", "verifying", "awaiting_response", "stopped", "paused"}
@@ -36,6 +38,9 @@ class Ledger:
             db.execute("""CREATE TABLE IF NOT EXISTS checkpoints (
                 binding TEXT PRIMARY KEY, phase TEXT NOT NULL,
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS browser_handoffs (
+                binding TEXT PRIMARY KEY, url TEXT NOT NULL UNIQUE,
+                message TEXT NOT NULL, expires REAL NOT NULL)""")
             db.commit()
             return db
         except Exception:
@@ -49,6 +54,8 @@ class Ledger:
         db.execute("""INSERT INTO checkpoints(binding,phase) VALUES (?,?)
             ON CONFLICT(binding) DO UPDATE SET phase=excluded.phase,
             updated_at=CURRENT_TIMESTAMP""", (binding(config), phase))
+        if phase != "awaiting_response":
+            db.execute("DELETE FROM browser_handoffs WHERE binding=?", (binding(config),))
 
     def checkpoint(self, config, phase):
         db = self.connect()
@@ -76,7 +83,17 @@ class Ledger:
                 result = db.execute("""UPDATE checkpoints SET phase='monitoring',
                     updated_at=CURRENT_TIMESTAMP WHERE binding=? AND phase='awaiting_response'""",
                     (binding(config),))
+                if result.rowcount == 1:
+                    db.execute("DELETE FROM browser_handoffs WHERE binding=?", (binding(config),))
                 return result.rowcount == 1
+        finally:
+            db.close()
+
+    def revoke_browser(self, config):
+        db = self.connect()
+        try:
+            with db:
+                db.execute("DELETE FROM browser_handoffs WHERE binding=?", (binding(config),))
         finally:
             db.close()
 
@@ -179,7 +196,7 @@ class Ledger:
         finally:
             db.close()
 
-    def claim_guarded(self, config, key):
+    def claim_guarded(self, config, key, browser_handoff=False):
         """Check limits and claim an event atomically. Never count duplicates."""
         db = self.connect()
         try:
@@ -191,6 +208,14 @@ class Ledger:
                 reason = self.blocked(config, rounds, failures)
                 if reason:
                     return False, reason
+                if browser_handoff:
+                    url, message = handoff_payload(config["url"], monitor_options(config)[1])
+                    db.execute("DELETE FROM browser_handoffs WHERE expires <= ?", (time.time(),))
+                    if db.execute("SELECT 1 FROM browser_handoffs WHERE binding=? OR url=?",
+                                  (binding(config), url)).fetchone():
+                        return False, "仍有未領取的 Chrome 交接"
+                    db.execute("INSERT INTO browser_handoffs(binding,url,message,expires) VALUES (?,?,?,?)",
+                               (binding(config), url, message, time.time() + HANDOFF_TTL))
                 rounds += 1
                 # Neutral/skipped are not failures; cancellation/timeout and other
                 # non-success outcomes are conservatively treated as failed rounds.
@@ -225,6 +250,7 @@ class Ledger:
                 reason = self.blocked(config, rounds, failures)
                 if reason:
                     return False, reason
+                db.execute("DELETE FROM browser_handoffs WHERE binding=?", (binding(config),))
                 rounds += 1
                 db.execute("""INSERT INTO budgets(binding,rounds,failures) VALUES (?,?,?)
                     ON CONFLICT(binding) DO UPDATE SET rounds=excluded.rounds,

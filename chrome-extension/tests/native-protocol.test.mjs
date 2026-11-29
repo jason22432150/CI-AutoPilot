@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { HOST, hello, verifyHello } from "../dist/native-protocol.js";
+import { HOST, hello, verifyHello, take, verifyTake } from "../dist/native-protocol.js";
 const id = "0123456789abcdef".repeat(2);
 const req = hello(id);
 const ack = {version:1,type:"hello_ack",id,host:HOST,capabilities:["hello"]};
@@ -28,4 +28,16 @@ test("TypeScript request and real Python native host agree", () => {
   assert.equal(run.stderr.length,0);
   assert.equal(run.stdout.readUInt32LE(0),run.stdout.length-4);
   verifyHello(JSON.parse(run.stdout.subarray(4).toString("utf8")),req);
+});
+
+test("handoff reply binds request ID and exact conversation; no automatic action", () => {
+  const req = take(id,"https://chatgpt.com/c/abc");
+  const empty={version:1,type:"handoff_result",id,handoff:null};
+  assert.equal(verifyTake(empty,req),null);
+  assert.deepEqual(verifyTake({...empty,handoff:{url:req.url,message:"繼續"}},req),
+                   {url:req.url,message:"繼續"});
+  for (const bad of [{...empty,id:"b".repeat(32)},
+     {...empty,handoff:{url:"https://chatgpt.com/c/other",message:"繼續"}},
+     {...empty,handoff:{url:req.url,message:""}}])
+    assert.throws(()=>verifyTake(bad,req));
 });

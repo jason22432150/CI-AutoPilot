@@ -36,3 +36,7 @@ Source-mode one-shot Native Messaging handshake and cross-language contract test
 ## Browser companion phase 3 (macOS registration)
 
 Explicit source-mode user registration and uninstall, single allowed origin, popup ID copy and hello handshake test. No background worker or task transfer; no automatic sending or response retrieval. Actual Chrome acceptance pending. Native host installation is limited to macOS until further work.
+
+## Browser companion phase 4 (task handoff)
+
+Explicit macOS desktop CI handoff is reserved together with the CI receipt, scoped to one canonical conversation URL and expires in three minutes. An explicit extension request consumes it once and populates popup fields; no page content access, sending or response retrieval. This is a local transport, not the missing remote ChatGPT transport. Real Chrome and desktop acceptance pending.

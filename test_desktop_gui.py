@@ -442,3 +442,25 @@ class TestDesktopGUI(unittest.TestCase):
         self.assertIsNone(panel.active)
         self.assertEqual(self.app.ledger.load_checkpoint(self.cfg), "awaiting_response")
         self.assertFalse(self.errors)
+
+    def test_chrome_handoff_uses_existing_ci_receipt_without_opening_browser(self):
+        from native_host import take_handoff
+        panel = self.app.panels[0]
+        key = ("abc", ((101, 1, "success"),))
+        panel.active = panel.config()
+        panel.set_locked(True)
+        panel.events.put((panel.generation, "ready", ("ready", key)))
+        panel.drain()
+        with patch("desktop.threading.Thread"):
+            panel.continue_chat(browser_handoff=True)
+        with patch("desktop.webbrowser.open") as browser:
+            panel.events.put((panel.generation, "verified", key))
+            panel.drain()
+            browser.assert_not_called()
+        self.assertTrue(self.app.ledger.contains(self.cfg, key))
+        request = {"version": 1, "type": "take_handoff", "id": "a"*32, "url": self.cfg["url"]}
+        self.assertEqual(take_handoff(self.ledger_path, request)["handoff"],
+                         {"url": self.cfg["url"], "message": self.cfg["message"]})
+        self.assertIsNone(take_handoff(self.ledger_path, request)["handoff"])
+        panel.stop()
+        self.assertFalse(self.errors)

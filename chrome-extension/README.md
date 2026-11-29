@@ -29,3 +29,7 @@ Manifest V3 / TypeScript，僅提供使用者確認的既有 ChatGPT 對話切�
 `python3 native_install.py install --extension-id YOUR_EXTENSION_ID`
 
 將 YOUR_EXTENSION_ID 換成擴充功能複製的 32 字元 ID。此命令只在目前 macOS 帳號註冊 Chrome Host、建立固定本機 launcher 及 host 程式，不需要 sudo，不操作 ChatGPT、不安裝 Agent。接著點「測試本機 Host」。若失敗，確認 ID、來源版本與 Python 路徑；不要停用 Chrome 安全設定。卸載使用 `python3 native_install.py uninstall --extension-id YOUR_EXTENSION_ID`，只移除相符的本專案 Host。安裝使用當前 Python 的絕對路徑，請勿刪除或移動該 Python；暫不支援 Windows/Linux 註冊或 frozen App 內建 host。舊版 Alpha 1 的無 Native Messaging 說明適用於原版。此階段仍須實際 Chrome 驗收，僅 hello，沒有桌面任務交換。
+
+## Phase 4（桌面一次性交接，0.1.2）
+
+macOS 桌面 App 在 CI 就緒後可選「交給 Chrome（一次性）」。重新驗證 CI 後，與原續接收據同一 SQLite 交易建立指定對話交接，3 分鐘內有效。Chrome 填入相同對話網址，再點「領取桌面交接」，只填入擴充功能自己的欄位，核對後再點複製並開啟、手動送出。已領取或逾時不自動重試，停止任務撤銷尚未領取資料。若先前已註冊 Phase 3 Host，先用同一 ID 解除註冊，再從本 Commit 來源重新註冊（見 Phase 3 命令）。不讀取 AI 回覆，不執行任意命令，不自動送出；尚待實機整合驗收。

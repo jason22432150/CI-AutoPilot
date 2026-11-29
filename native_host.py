@@ -1,12 +1,16 @@
 """One-shot Chrome Native Messaging handshake (source-mode protocol prototype).
 
-No desktop, network, subprocess, browser content or credential operations.
+One-shot hello or explicitly authorized desktop handoff. No network,
+subprocess, browser content or credential operations.
 Installation/registration must separately restrict Chrome allowed_origins.
 """
 import json
 import re
 import struct
 import sys
+import sqlite3
+import time
+from pathlib import Path
 
 HOST_NAME = "io.github.jason22432150.ciautopilot"
 PROTOCOL = 1
@@ -70,7 +74,7 @@ def read_frame(stream):
 
 
 def write_frame(stream, value):
-    data = json.dumps(value, ensure_ascii=True, allow_nan=False,
+    data = json.dumps(value, ensure_ascii=False, allow_nan=False,
                       separators=(",", ":")).encode("utf-8")
     if not 1 <= len(data) <= MAX_FRAME:
         raise ProtocolError("Invalid response length")
@@ -91,12 +95,78 @@ def handshake(request):
             "host": HOST_NAME, "capabilities": ["hello"]}
 
 
-def serve(stdin, stdout, extension_id, origin):
+HANDOFF_TTL = 180
+CONVERSATION = re.compile(r"https://chatgpt\.com(/(?:g/[A-Za-z0-9_-]+/)?c/[A-Za-z0-9-]+)/?(?:\?[^#\s\\]*)?(?:#[^\s\\]*)?")
+
+
+def canonical_url(url):
+    if not isinstance(url, str) or len(url) > 2048 or re.search(r"[\x00-\x1f\x7f]", url):
+        raise ProtocolError("Invalid conversation URL")
+    match = CONVERSATION.fullmatch(url)
+    if not match:
+        raise ProtocolError("Invalid conversation URL")
+    return "https://chatgpt.com" + match[1]
+
+
+def handoff_payload(url, message):
+    url = canonical_url(url)
+    if (not isinstance(message, str) or not message.strip()
+            or len(message.encode("utf-16-le")) > 4000):
+        raise ProtocolError("Invalid handoff message")
+    return url, message.strip()
+
+
+def take_handoff(path, request):
+    if (set(request) != {"version", "type", "id", "url"}
+            or type(request["version"]) is not int or request["version"] != PROTOCOL
+            or request["type"] != "take_handoff"
+            or not isinstance(request["id"], str) or not ID.fullmatch(request["id"])):
+        raise ProtocolError("Unsupported handoff request")
+    url = canonical_url(request["url"])
+    reply = {"version": PROTOCOL, "type": "handoff_result", "id": request["id"],
+             "handoff": None}
+    path = Path(path)
+    # Never create a ledger, follow a final symlink, or accept a path from Chrome.
+    if path.is_symlink():
+        raise ProtocolError("Unexpected ledger path")
+    if not path.is_file():
+        return reply
+    db = sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True, timeout=3)
+    try:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='browser_handoffs'").fetchone():
+                return reply
+            db.execute("DELETE FROM browser_handoffs WHERE expires <= ?", (time.time(),))
+            row = db.execute("""SELECT h.binding,h.url,h.message FROM browser_handoffs h
+                JOIN checkpoints c ON h.binding=c.binding
+                WHERE h.url=? AND c.phase='awaiting_response'""", (url,)).fetchone()
+            if row:
+                target, message = handoff_payload(row[1], row[2])
+                if target != url:
+                    raise ProtocolError("Mismatched handoff")
+                reply["handoff"] = {"url": target, "message": message}
+                # Validate reply before deleting. If the pipe breaks after commit,
+                # do not retry or re-publish the claimed CI automatically.
+                encoded = json.dumps(reply, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                if len(encoded) > MAX_FRAME:
+                    raise ProtocolError("Handoff too large")
+                db.execute("DELETE FROM browser_handoffs WHERE binding=?", (row[0],))
+            return reply
+    finally:
+        db.close()
+
+
+def serve(stdin, stdout, extension_id, origin, ledger_path=None):
     if origin != expected_origin(extension_id):
         raise ProtocolError("Unexpected caller origin")
     request = read_frame(stdin)
     if request is not None:
-        write_frame(stdout, handshake(request))
+        if request.get("type") == "take_handoff":
+            path = ledger_path if ledger_path is not None else Path.home() / ".ci-autopilot-receipts.sqlite3"
+            write_frame(stdout, take_handoff(path, request))
+        else:
+            write_frame(stdout, handshake(request))
 
 
 def main(argv=None):
@@ -116,7 +186,7 @@ def main(argv=None):
             msvcrt.setmode(sys.stdout.fileno(), os.O_BINARY)
         serve(sys.stdin.buffer, sys.stdout.buffer, args[1], args[2])
         return 0
-    except (ProtocolError, OSError):
+    except (ValueError, OSError, sqlite3.Error):
         # stdout is exclusively framed JSON. Never log incoming data.
         return 2
 

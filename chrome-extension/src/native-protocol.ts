@@ -19,3 +19,25 @@ export function verifyHello(response: unknown, request: Hello): void {
       value.capabilities[0] !== "hello")
     throw new Error("Unsupported native handshake");
 }
+
+import { conversationUrl, settings, type Settings } from "./core.js";
+export interface Take { version: 1; type: "take_handoff"; id: string; url: string }
+export function take(id: string, url: string): Take {
+  if (!validId(id)) throw new Error("Invalid request ID");
+  return {version: VERSION, type: "take_handoff", id, url: conversationUrl(url)};
+}
+export function verifyTake(response: unknown, request: Take): Settings | null {
+  if (!response || typeof response !== "object" || Array.isArray(response))
+    throw new Error("Invalid handoff response");
+  const r = response as Record<string, unknown>;
+  if (Object.keys(r).sort().join(",") !== "handoff,id,type,version" ||
+      r.version !== VERSION || r.type !== "handoff_result" || r.id !== request.id)
+    throw new Error("Mismatched handoff response");
+  if (r.handoff === null) return null;
+  if (!r.handoff || typeof r.handoff !== "object" || Array.isArray(r.handoff))
+    throw new Error("Invalid handoff");
+  const value = r.handoff as Record<string, unknown>;
+  if (Object.keys(value).sort().join(",") !== "message,url" || value.url !== request.url)
+    throw new Error("Unexpected conversation");
+  return settings(value.url, value.message);
+}

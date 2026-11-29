@@ -1,5 +1,5 @@
 import { conversationUrl, handoff, settings, type Browser, type Tab } from "./core.js";
-import { HOST, hello, verifyHello } from "./native-protocol.js";
+import { HOST, hello, verifyHello, take, verifyTake } from "./native-protocol.js";
 declare const chrome: {
   runtime: {id: string; sendNativeMessage(host: string, request: unknown): Promise<unknown>};
   tabs: {
@@ -88,9 +88,26 @@ bind("test-host", async () => {
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), 5000); })
     ]);
     verifyHello(response, request);
-    report("Native Messaging 握手成功（僅連線測試，尚未接桌面任務）。");
+    report("Native Messaging 握手成功（僅驗證 hello）。");
   } catch {
     report("Host 未連線或握手失敗；請核對 Extension ID 與本機註冊。");
+  } finally { if (timer !== undefined) clearTimeout(timer); }
+});
+bind("take-handoff", async () => {
+  const request = take(crypto.randomUUID().replace(/-/g, ""), url.value);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const response = await Promise.race([
+      chrome.runtime.sendNativeMessage(HOST, request),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), 5000); })
+    ]);
+    const cfg = verifyTake(response, request);
+    if (!cfg) { report("此對話沒有有效的桌面交接。"); return; }
+    url.value = cfg.url;
+    message.value = cfg.message;
+    report("已一次性領取；請核對內容，再點複製並開啟。尚未送出。");
+  } catch {
+    report("交接結果不確定；請回桌面確認，不要自動重試。");
   } finally { if (timer !== undefined) clearTimeout(timer); }
 });
 async function init() {

@@ -51,6 +51,7 @@ class ProjectPanel:
         self.generation = 0
         self.ready = False
         self.ready_key = None
+        self.browser_handoff = False
         self.active = None
         self.discovery_id = 0
         self.discovering = False
@@ -123,6 +124,10 @@ class ProjectPanel:
         self.next_button = ActionButton(buttons, text="複製繼續並開啟對話",
                                       command=self.continue_chat, state="disabled")
         self.next_button.pack(side="left")
+        self.chrome_button = ActionButton(frame, text="交給 Chrome（一次性）",
+            command=lambda: self.continue_chat(browser_handoff=True), state="disabled")
+        if sys.platform == "darwin":
+            self.chrome_button.grid(row=12, column=0, columnspan=2, sticky="w", pady=4)
         ttk.Button(buttons, text="續接紀錄", command=self.show_history).pack(side="left", padx=4)
         ttk.Label(frame, text="AI 回覆結束後貼上最後一行狀態標記").grid(
             row=6, column=0, columnspan=2, sticky="w", pady=(16, 4))
@@ -617,6 +622,7 @@ class ProjectPanel:
                     continue
                 self.ready = True
                 self.next_button.set_enabled(True)
+                self.chrome_button.set_enabled(sys.platform == "darwin")
                 self.alert("CI 已全部完成", "請返回程式確認續接")
             elif kind == "error":
                 self.stop(phase="paused")
@@ -646,6 +652,11 @@ class ProjectPanel:
                 pass
             except Exception as exc:
                 error = str(exc)
+        if self.browser_handoff and self.active:
+            try:
+                self.app.ledger.revoke_browser(self.active)
+            except Exception:
+                error = "Chrome 交接撤銷失敗；請勿領取，交接將逾時"
         if self.cancel:
             self.cancel.set()
         self.discovery_id += 1
@@ -653,14 +664,16 @@ class ProjectPanel:
         self.generation += 1
         self.ready = False
         self.ready_key = None
+        self.browser_handoff = False
         self.active = None
         self.last_log = None
         self.set_locked(False)
         self.next_button.set_enabled(False)
+        self.chrome_button.set_enabled(False)
         self.status.set("已停止" if not error else "已停止；狀態保存失敗：" + error)
         self.app.refresh_tab(self)
 
-    def continue_chat(self):
+    def continue_chat(self, browser_handoff=False):
         if not self.ready or not self.active:
             return
         try:
@@ -670,7 +683,9 @@ class ProjectPanel:
             self.status.set("任務狀態保存失敗：" + str(exc))
             return
         self.ready = False
+        self.browser_handoff = browser_handoff
         self.next_button.set_enabled(False)
+        self.chrome_button.set_enabled(False)
         self.status.set("重新確認目前 CI 狀態…")
         threading.Thread(target=self.verify, args=(self.generation, dict(self.active),
                          self.ready_key), daemon=True).start()
@@ -689,7 +704,7 @@ class ProjectPanel:
         if not self.active or key != self.ready_key:
             return
         try:
-            claimed, info = self.app.ledger.claim_guarded(self.active, key)
+            claimed, info = self.app.ledger.claim_guarded(self.active, key, browser_handoff=self.browser_handoff)
             if not claimed:
                 self.stop()
                 self.status.set("已暫停：" + info)
@@ -699,7 +714,11 @@ class ProjectPanel:
             self.status.set("保存續接紀錄失敗：" + str(exc))
             return
         self.ready_key = None
-        self.open_manual_handoff(info)
+        if self.browser_handoff:
+            self.status.set(info + "；Chrome 交接已核准，請在擴充功能領取（3 分鐘內）")
+            self.app.refresh_tab(self)
+        else:
+            self.open_manual_handoff(info)
 
     def open_manual_handoff(self, info):
         url = self.active["url"]
