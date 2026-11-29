@@ -65,3 +65,9 @@
 例如 `python codex_adapter.py --workspace /path/to/repo --session SESSION_UUID` 只預覽，不執行模型；確認工作區及 Session 後才加 `--execute` 以呼叫一輪。需要可修改工作區時才加 `--workspace-write`。Windows 請使用原生 codex.exe，避免 shell wrapper。
 
 官方參考：https://developers.openai.com/blog/codex-as-a-platform
+
+### Experimental bounded Codex CI loop（CLI，非 ChatGPT 網頁）
+
+agent_loop.py 串接指定 GitHub branch HEAD、Workflow ID 與 Codex Session UUID。首次啟動等待當前 CI 完成，連續兩次一致且再次驗證才執行一輪。CONTINUE 可繼續，WAIT_CI 必須看到相對前一輪開始時新增的 SHA 或 Run ID/Attempt 且完成；終止/未知狀態停止。預設最多 10 輪、每次等待 CI 最多 1800 秒，輪數保存在 ~/.ci-autopilot-agent.sqlite3；同一 Session 的綁定不可偷偷改變。執行前驗證本機 Git repository root、branch 和 origin，預設 read-only sandbox。明確 --execute 才執行；未指定不查詢 GitHub、不呼叫 AI。SQLite 原子保留執行權，若程序崩潰後仍為 running，拒絕重播；需要人工檢查，尚無重設工具。等待逾時可以再次啟動；終止狀態不可自動重啟。Ctrl-C 停止控制器，但無法保證外部工具或所有子程序停止。尚未接 GUI、未打包 CLI、未真實 Codex 驗收；CI 模擬 AI/GitHub。這不會自動操作既有 ChatGPT 網頁對話。
+
+預覽：`python agent_loop.py --repo OWNER/REPO --branch main --ids 123 --workspace /path/to/repo --session SESSION_UUID`。此指令不執行任何任務；確認參數後加 --execute 才開始監控及執行 Codex。僅在明確允許修改工作區時加 --workspace-write。請先確認 Codex 本身的工具、授權、sandbox 與成本。

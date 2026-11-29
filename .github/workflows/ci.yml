@@ -19,7 +19,7 @@ jobs:
       - name: Unit tests
         run: python -m unittest -v
       - name: Compile source
-        run: python -m py_compile autopilot.py desktop.py projects.py ledger.py timing.py notifications.py build_package.py codex_adapter.py
+        run: python -m py_compile autopilot.py desktop.py projects.py ledger.py timing.py notifications.py build_package.py codex_adapter.py agent_loop.py
       - name: Install Linux virtual display
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb xauth tk
