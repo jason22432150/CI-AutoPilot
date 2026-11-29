@@ -21,6 +21,18 @@ from projects import FIELDS, load_projects, save_projects, new_project, binding_
 
 CONFIG = Path.home() / ".ci-autopilot.json"
 
+class ActionButton(ttk.Button):
+    """Keep disabled state visible even on native themes ignoring color maps."""
+    def __init__(self, parent, *, text, command, state="normal"):
+        self.label = text
+        super().__init__(parent, text=text, command=command, style="Action.TButton")
+        self.set_enabled(state != "disabled")
+
+    def set_enabled(self, enabled):
+        self.configure(state="normal" if enabled else "disabled",
+                       text=self.label if enabled else "⊘ " + self.label,
+                       takefocus=1 if enabled else 0)
+
 class ProjectPanel:
     def __init__(self, app, config):
         self.app = app
@@ -55,7 +67,7 @@ class ProjectPanel:
             entry = ttk.Entry(budget_frame, textvariable=var, width=5)
             entry.pack(side="left")
             self.entries.append(entry)
-        self.reset_button = ttk.Button(budget_frame, text="重設計數", command=self.reset_budget)
+        self.reset_button = ActionButton(budget_frame, text="重設計數", command=self.reset_budget)
         self.reset_button.pack(side="left", padx=4)
         options = ttk.Frame(frame)
         options.grid(row=10, column=0, columnspan=2, sticky="ew", pady=5)
@@ -80,23 +92,26 @@ class ProjectPanel:
             row=4, column=0, columnspan=2, sticky="w", pady=12)
         buttons = ttk.Frame(frame)
         buttons.grid(row=5, column=0, columnspan=2, sticky="w")
-        self.start_button = ttk.Button(buttons, text="開始監控", command=self.start)
+        self.start_button = ActionButton(buttons, text="開始監控", command=self.start)
         self.start_button.pack(side="left")
-        self.discover_button = ttk.Button(buttons, text="選擇分支與 CI", command=self.discover)
+        self.discover_button = ActionButton(buttons, text="選擇分支與 CI", command=self.discover)
         self.discover_button.pack(side="left", padx=4)
         ttk.Button(buttons, text="停止", command=self.stop).pack(side="left", padx=8)
-        self.next_button = ttk.Button(buttons, text="複製繼續並開啟對話",
+        self.next_button = ActionButton(buttons, text="複製繼續並開啟對話",
                                       command=self.continue_chat, state="disabled")
         self.next_button.pack(side="left")
         ttk.Button(buttons, text="續接紀錄", command=self.show_history).pack(side="left", padx=4)
         ttk.Label(frame, text="AI 回覆結束後貼上最後一行狀態標記").grid(
             row=6, column=0, columnspan=2, sticky="w", pady=(16, 4))
-        self.marker = ttk.Entry(frame)
+        self.marker_text = tk.StringVar()
+        self.marker = ttk.Entry(frame, textvariable=self.marker_text)
         self.marker.grid(row=7, column=0, columnspan=2, sticky="ew")
-        self.marker_button = ttk.Button(frame, text="確認 AI 狀態", command=self.apply_marker)
+        self.marker_button = ActionButton(frame, text="確認 AI 狀態", command=self.apply_marker, state="disabled")
+        self.marker_text.trace_add("write", self.sync_marker_button)
         self.marker_button.grid(row=8, column=0, sticky="w", pady=8)
-        self.agent_button = ttk.Button(frame, text="Codex Agent 設定／啟動", command=self.agent_dialog)
+        self.agent_button = ActionButton(frame, text="Codex Agent 設定／啟動", command=self.agent_dialog)
         self.agent_button.grid(row=11, column=0, columnspan=2, sticky="w", pady=4)
+        ttk.Label(frame, text="⊘ 表示目前不可操作").grid(row=11, column=1, sticky="e", pady=4)
         self.log = tk.Text(frame, height=5, state="disabled")
         self.log.grid(row=9, column=0, columnspan=2, sticky="nsew")
         frame.rowconfigure(9, weight=1)
@@ -289,14 +304,18 @@ class ProjectPanel:
     def set_locked(self, locked):
         for entry in self.entries:
             entry.configure(state="disabled" if locked else "normal")
-        self.start_button.configure(state="disabled" if locked else "normal")
-        self.reset_button.configure(state="disabled" if locked else "normal")
+        self.start_button.set_enabled(not locked)
+        self.reset_button.set_enabled(not locked)
         self.notice_check.configure(state="disabled" if locked else "normal")
-        self.agent_button.configure(state="disabled" if locked else "normal")
+        self.agent_button.set_enabled(not locked)
         agent_active = bool(self.active and self.active.get("_mode") == "agent")
         self.marker.configure(state="disabled" if agent_active else "normal")
-        self.marker_button.configure(state="disabled" if agent_active else "normal")
-        self.discover_button.configure(state="disabled" if locked or self.discovering else "normal")
+        self.sync_marker_button()
+        self.discover_button.set_enabled(not locked and not self.discovering)
+
+    def sync_marker_button(self, *_):
+        agent_active = bool(self.active and self.active.get("_mode") == "agent")
+        self.marker_button.set_enabled(not agent_active and bool(self.marker_text.get().strip()))
 
     def alert(self, title, body):
         cfg = self.active or self.config()
@@ -321,7 +340,7 @@ class ProjectPanel:
         self.discovery_id += 1
         request_id = self.discovery_id
         self.discovering = True
-        self.discover_button.configure(state="disabled")
+        self.discover_button.set_enabled(False)
         self.status.set("查詢分支及 Workflow…")
         def worker():
             try:
@@ -480,7 +499,7 @@ class ProjectPanel:
             if kind == "discovered":
                 if generation == self.discovery_id:
                     self.discovering = False
-                    self.discover_button.configure(state="disabled" if self.active else "normal")
+                    self.discover_button.set_enabled(not self.active)
                     self.show_discovery(*text)
                 continue
             if generation != self.generation:
@@ -511,7 +530,7 @@ class ProjectPanel:
                     self.status.set("任務狀態保存失敗：" + str(exc))
                     continue
                 self.ready = True
-                self.next_button.configure(state="normal")
+                self.next_button.set_enabled(True)
                 self.alert("CI 已全部完成", "請返回程式確認續接")
             elif kind == "error":
                 self.stop(phase="paused")
@@ -550,7 +569,7 @@ class ProjectPanel:
         self.ready_key = None
         self.active = None
         self.set_locked(False)
-        self.next_button.configure(state="disabled")
+        self.next_button.set_enabled(False)
         self.status.set("已停止" if not error else "已停止；狀態保存失敗：" + error)
         self.app.refresh_tab(self)
 
@@ -564,7 +583,7 @@ class ProjectPanel:
             self.status.set("任務狀態保存失敗：" + str(exc))
             return
         self.ready = False
-        self.next_button.configure(state="disabled")
+        self.next_button.set_enabled(False)
         self.status.set("重新確認目前 CI 狀態…")
         threading.Thread(target=self.verify, args=(self.generation, dict(self.active),
                          self.ready_key), daemon=True).start()
@@ -610,6 +629,8 @@ class ProjectPanel:
     def apply_marker(self):
         if self.active and self.active.get("_mode") == "agent":
             return
+        if not self.marker_text.get().strip():
+            return
         tag = parse_status(self.marker.get())
         self.marker.delete(0, "end")
         action = response_action(tag)
@@ -632,6 +653,9 @@ class App:
         self.config_path = Path(config_path) if config_path is not None else CONFIG
         self.agent_path = Path(agent_path) if agent_path is not None else Path.home() / ".ci-autopilot-agent.sqlite3"
         root.title("CI-AutoPilot")
+        # Some native themes (notably Aqua) do not honor custom colors.
+        # The explicit disabled label remains visible in those themes.
+        ttk.Style(root).map("Action.TButton", foreground=[("disabled", "#858585")])
         if sys.platform != "darwin":
             self.icon = tk.PhotoImage(master=root, data=tk_icon())
             root.iconphoto(True, self.icon)

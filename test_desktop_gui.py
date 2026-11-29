@@ -104,6 +104,8 @@ class TestDesktopGUI(unittest.TestCase):
         panel.events.put((panel.generation, "agent_done", "HUMAN_REQUIRED"))
         panel.drain()
         self.assertIsNone(panel.active)
+        self.assertEqual(str(panel.marker_button.cget("state")), "disabled")
+        panel.marker.insert(0, "[AUTO:WAIT_CI]")
         self.assertEqual(str(panel.marker_button.cget("state")), "normal")
         self.assertFalse(self.errors)
 
@@ -158,4 +160,41 @@ class TestDesktopGUI(unittest.TestCase):
         self.assertEqual(panel.active["repo"], "owner/repo")
         self.assertEqual(self.app.ledger.load_checkpoint(panel.active), "monitoring")
         panel.stop()
+        self.assertFalse(self.errors)
+
+    def test_disabled_buttons_are_distinct_and_inert(self):
+        panel = self.app.panels[0]
+        self.assertTrue(panel.next_button.instate(["disabled"]))
+        self.assertTrue(panel.next_button.cget("text").startswith("⊘ "))
+        self.assertTrue(panel.marker_button.instate(["disabled"]))
+        before = panel.status.get()
+        panel.marker_button.invoke()
+        panel.apply_marker()
+        self.assertEqual(panel.status.get(), before)
+        with patch("desktop.threading.Thread"):
+            panel.start()
+        for button in (panel.start_button, panel.discover_button,
+                       panel.reset_button, panel.agent_button, panel.next_button):
+            self.assertTrue(button.instate(["disabled"]))
+            self.assertTrue(button.cget("text").startswith("⊘ "))
+            self.assertEqual(str(button.cget("takefocus")), "0")
+        panel.events.put((panel.generation, "ready", ("ready", ("sha", ((1, 1, "success"),)))))
+        panel.drain()
+        self.assertFalse(panel.next_button.instate(["disabled"]))
+        self.assertEqual(panel.next_button.cget("text"), "複製繼續並開啟對話")
+        panel.stop()
+        self.assertEqual(panel.start_button.cget("text"), "開始監控")
+        self.assertTrue(panel.next_button.instate(["disabled"]))
+        self.assertFalse(self.errors)
+
+    def test_empty_marker_button_restores_with_text(self):
+        panel = self.app.panels[0]
+        panel.marker.insert(0, "   ")
+        self.assertTrue(panel.marker_button.instate(["disabled"]))
+        panel.marker.delete(0, "end")
+        panel.marker.insert(0, "[AUTO:WAIT_CI]")
+        self.assertFalse(panel.marker_button.instate(["disabled"]))
+        self.assertEqual(panel.marker_button.cget("text"), "確認 AI 狀態")
+        panel.marker.delete(0, "end")
+        self.assertTrue(panel.marker_button.instate(["disabled"]))
         self.assertFalse(self.errors)

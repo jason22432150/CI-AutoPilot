@@ -109,3 +109,7 @@ GitHub 專案欄位接受 owner/repo、完整 HTTPS GitHub 專案首頁及 /acti
 ### HTTPS 憑證相容性（Alpha 實機回報修復）
 
 GitHub API 連線使用 Python 嚴格 TLS 憑證及主機名稱驗證。預設系統信任庫加上隨 App 封裝的 certifi 公開 CA 集合；如已明確設定 SSL_CERT_FILE/SSL_CERT_DIR，則遵守該設定，不額外加入 certifi。來源碼執行前需 `python -m pip install -r requirements.txt`，用於安裝固定版本的 CA 憑證庫（不修改系統憑證）。PyInstaller 明確收集 certifi 資料；封裝的 --self-test 驗證 CA 可讀，--tls-self-test 在各平台 Runner 實際向 GitHub API 發送不含 Token 的 HTTPS 請求，驗證公開 CA 連線；HTTP 403/429 只代表 TLS 完成，不代表 GitHub 授權成功。憑證錯誤停止，不重試或降級至不安全連線。自訂代理或企業 CA 仍需由使用者核實並信任正確 CA；不得停用憑證驗證。
+
+### 按鈕狀態辨識（實機 UI 改善）
+
+暫時停用的操作按鈕使用淡灰文字（依原生主題支援程度）及明確的「⊘」前綴，停用時不能點擊或透過 Tab 聚焦；恢復可操作時移除前綴。此設計不依賴 macOS Aqua 是否接受自訂顏色。AI 狀態欄空白時確認按鈕停用，避免誤按導致停止監控。GUI 測試涵蓋監控、CI 就緒、停止及空白狀態欄轉換。
