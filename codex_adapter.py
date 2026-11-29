@@ -10,6 +10,7 @@ from pathlib import Path
 from dataclasses import dataclass
 from autopilot import parse_status
 from agent_process import run_cancellable, TurnCancelled
+from console_output import safe_print
 
 MARKER_INSTRUCTION = """
 Continue the existing task in this workspace. Respect the existing task scope and
@@ -118,18 +119,18 @@ def main():
                         help="Explicitly authorize one Codex turn; otherwise preview only")
     args = parser.parse_args()
     if not args.execute:
-        print("Preview only; no agent invoked. Add --execute to authorize one turn.")
+        safe_print("Preview only; no agent invoked. Add --execute to authorize one turn.")
         return 0
     try:
         result = run_turn(args.workspace, args.session, args.message,
                           workspace_write=args.workspace_write, timeout=args.timeout)
     except (OSError, ValueError) as exc:
-        print(str(exc))
+        safe_print(str(exc))
         result = TurnResult("HUMAN_REQUIRED")
     if result.message:
         # Prevent an unrecognized raw marker from being treated as the final status.
-        print(result.message.rstrip())
-    print(f"[AUTO:{result.status}]")
+        safe_print(result.message.rstrip())
+    safe_print(f"[AUTO:{result.status}]")
     return 0 if result.status in {"CONTINUE", "WAIT_CI", "COMPLETED"} else 2
 
 if __name__ == "__main__":

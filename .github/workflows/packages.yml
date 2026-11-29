@@ -8,6 +8,7 @@ on:
       - desktop.py
       - agent_loop.py
       - agent_process.py
+      - console_output.py
       - codex_adapter.py
       - projects.py
       - test_desktop_gui.py

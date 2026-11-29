@@ -10,6 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from autopilot import GitHub, get_token, completed_key, retry_delay, STOP
 from codex_adapter import run_turn, find_codex, probe_codex
+from console_output import safe_print
 
 def validate_binding(repo, branch, ids, workspace, session):
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
@@ -135,7 +136,7 @@ def wait_ready(snapshot, ids, baseline, cancel, interval, max_wait, clock=time.m
     return None
 
 def loop(state, snapshot, ids, agent, cancel, *, max_turns=10, interval=30,
-         max_wait=1800, max_failures=5, report=print):
+         max_wait=1800, max_failures=5, report=safe_print):
     """Run until a terminal marker, bounded wait/turn count, or cancellation."""
     if not 1 <= max_turns <= 100 or not 15 <= interval <= 300 or not 60 <= max_wait <= 86400:
         raise ValueError("Invalid loop limits")
@@ -213,7 +214,7 @@ def main():
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args()
     if not args.execute:
-        print("Preview only. No GitHub query or Codex execution.")
+        safe_print("Preview only. No GitHub query or Codex execution.")
         return 0
     try:
         ids = frozenset(int(x.strip()) for x in args.ids.split(","))
@@ -223,7 +224,7 @@ def main():
         if not args.message.strip() or len(args.message) > 2000:
             raise ValueError("Invalid continuation message")
         executable = find_codex()
-        print("Codex CLI: " + probe_codex(executable))
+        safe_print("Codex CLI: " + probe_codex(executable))
         github = GitHub(get_token())
         state = State(Path.home() / ".ci-autopilot-agent.sqlite3", args.session,
                       dict(repo=args.repo.lower(), branch=args.branch, ids=sorted(ids),
@@ -238,8 +239,8 @@ def main():
                       max_wait=args.max_wait, max_failures=args.max_failures)
     except (Exception, KeyboardInterrupt):
         status = "HUMAN_REQUIRED"
-        print("Stopped; verify repository, credentials, session, and local state before resuming.")
-    print(f"[AUTO:{status}]")
+        safe_print("Stopped; verify repository, credentials, session, and local state before resuming.")
+    safe_print(f"[AUTO:{status}]")
     return 0 if status == "COMPLETED" else 2
 
 if __name__ == "__main__":

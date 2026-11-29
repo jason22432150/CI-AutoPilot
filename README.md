@@ -83,3 +83,7 @@ Agent CLI 預設最多連續 5 次非成功 CI 續接（--max-failures 可設 1�
 ### Agent 啟動前檢查
 
 GUI 與自動迴圈 CLI 在開始等待 CI 前驗證本機 Git 根目錄、origin、branch、Codex 原生執行檔及 CLI 版本；Finder 啟動時額外搜尋 Homebrew 標準路徑。取得 GitHub token 不等於 API 授權成功，首次查詢才驗證權限。版本檢測只執行 --version，不呼叫模型，不驗證 Codex 登入或 Session 是否存在。GUI 日誌提供失敗階段及輪數、CI 等待、Session 衝突等停止原因，不輸出原始命令 stderr、憑證或 AI 回覆。仍須在真實 Codex 環境完成驗收。
+
+### Windows console compatibility
+
+Agent CLI 的中文輸出使用目前終端機編碼；舊式 CP1252 等無法表示中文時以 Unicode escape 保留內容，避免日誌輸出造成任務停止判斷例外。ASCII 狀態標記保持不變；UTF-8 終端機顯示原始繁體中文。GUI 不受此限制。新增 CP1252、UTF-8 及無 stdout 回歸測試，不依賴 CI 強制設定 UTF-8 掩蓋問題。
