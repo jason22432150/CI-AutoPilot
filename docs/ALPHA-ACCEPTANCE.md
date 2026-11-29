@@ -80,3 +80,7 @@ CI 的 mock/GUI/離線 smoke test 不替代上述真實帳號與實機測試。�
 ### 第三階段：Codex Agent 最小風險驗收
 
 使用已完成 CI 的獨立測試 repository 與相同 branch 的本機 Git checkout。先執行 codex --version 確認原生 CLI，再確認 Codex 自身登入及獨立 Session 已存在。不要使用既有正式開發 Session 或 ChatGPT 網頁對話 ID。新 Session 請明確限制只回覆測試完成、不修改檔案、不執行外部工具、不提交或 push。GUI 選擇相同 repo/branch/workflow、設定最大輪數 1、唯讀（不勾 workspace-write）、填入測試 Session 和本機 Git 根目錄。確認啟動後應先驗證 Git 綁定與 CLI、等待 CI，再執行一次 Codex 續接；核對 Session 結果及最後 COMPLETED 狀態、程式停止且無檔案變更。若 CLI 失敗、Session 不存在或需要權限，停止並回報，勿自動重試或開啟更高權限。真實模型回合可能消耗額度。
+
+## 開發優先順序調整（2026-11-29）
+
+第三階段 Codex CLI / 本地 Agent 實機驗收依使用者指示暫緩，不列為目前 Web 里程碑的必要項目。既有程式碼保留。Web 全自動續接仍未實現；受支援介面的調查與驗收條件見 [WEB-FIRST.md](WEB-FIRST.md)。上述 Codex 驗收流程保留供未來使用。

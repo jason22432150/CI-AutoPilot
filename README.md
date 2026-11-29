@@ -1,5 +1,7 @@
 # CI-AutoPilot
 
+**目前開發方向（2026-11-29）：** 既有 ChatGPT Web 對話的全自動續接優先；本地 Codex Agent 暫緩開發與驗收，保留既有實驗功能。目前完整 Web 閉環尚未找到受支援的既有對話操作介面，仍維持已實機驗收的人工確認模式。詳見 [Web-first roadmap](docs/WEB-FIRST.md)。
+
 個人用 GitHub Actions 開發續接工具。Python 3.12 + Tkinter，無外部伺服器或資料庫服務，核心功能無 Python 第三方執行期套件；可選系統匣使用 pystray / Pillow。
 
 ## 使用方式

@@ -1,0 +1,22 @@
+# Web-first roadmap (2026-11-29)
+
+## Current scope
+
+The user's priority is a closed loop in an **existing ChatGPT Web conversation**, with its existing project context and tools. On completion of all selected GitHub Actions for the monitored branch, continue once, wait for the assistant's final response, and act on its final AUTO marker. CONTINUE permits another turn; WAIT_CI waits for new CI; HUMAN_REQUIRED, COMPLETED, CONTEXT_LIMIT, BLOCKED or unrecognized status stop. Retain receipts, duplicate suppression, limits and explicit recovery after uncertainty.
+
+Local Codex CLI / agent work is deferred, including new features and real-device acceptance. Preserve the existing experimental implementation for possible future use; do not require users to install or test Codex for this milestone. Existing GUI manual web handoff remains supported and was accepted on macOS at ca1d309 (16/16 across two stages).
+
+## Supported integration boundary
+
+As of 2026-11-29, the reviewed public documentation does not establish a supported interface for external applications to submit turns to arbitrary existing ChatGPT Web conversations and obtain their final response programmatically.
+
+- [OpenAI Terms of Use](https://openai.com/policies/terms-of-use/): prohibits automated/programmatic extraction of data or output and bypassing restrictions.
+- [Sign in with ChatGPT for open-source apps](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt): supported identity/eligible plan usage does not grant access to existing ChatGPT conversations.
+- [ChatGPT scheduled tasks](https://help.openai.com/en/articles/10291617-scheduled-tasks-in-chatgpt) and [GitHub connection](https://help.openai.com/en/articles/11145903-connecting-github-to-chatgpt): supported Work event-triggered tasks include GitHub pull request activity. This is a possible official workflow to evaluate, not evidence of an Actions workflow-completion trigger or of an ability to append turns to arbitrary existing chat IDs.
+- [API conversation state](https://developers.openai.com/api/docs/guides/conversation-state): provides separate API-managed conversations, not the specified existing Web conversation.
+
+Do not implement DOM scraping, screenshot/OCR extraction of assistant output, undocumented endpoints, session-cookie collection, simulated UI interactions to evade the restrictions, or an unattended sending loop without reliable supported response/stop semantics. Do not silently substitute a new API conversation or local agent. Do not create a scheduled monitoring task without user authorization.
+
+## Acceptance gate
+
+Full Web continuation is blocked pending a documented supported integration or a user-approved change to the required conversation/trigger model. Keep the already tested manual mode intact. No claim of full automation or stable release based on simulated tests. The next implementation must demonstrably target the selected existing conversation, accept the specified CI completion trigger, receive a supported final status signal and fail closed on unknown/partial response, authorization failure, rate limits or duplicate events.
