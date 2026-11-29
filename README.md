@@ -87,3 +87,5 @@ GUI 與自動迴圈 CLI 在開始等待 CI 前驗證本機 Git 根目錄、origi
 ### Windows console compatibility
 
 Agent CLI 的中文輸出使用目前終端機編碼；舊式 CP1252 等無法表示中文時以 Unicode escape 保留內容，避免日誌輸出造成任務停止判斷例外。ASCII 狀態標記保持不變；UTF-8 終端機顯示原始繁體中文。GUI 不受此限制。新增 CP1252、UTF-8 及無 stdout 回歸測試，不依賴 CI 強制設定 UTF-8 掩蓋問題。
+
+終端機輸出回歸測試同時涵蓋 LF、CRLF 與平台預設換行，確認兩種換行皆能正確解析最終狀態標記，不強制改變使用者的終端機設定。
