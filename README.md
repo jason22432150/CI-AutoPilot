@@ -1,6 +1,6 @@
 # CI-AutoPilot
 
-**目前開發方向（2026-11-29）：** 既有 ChatGPT Web 對話的全自動續接優先；本地 Codex Agent 暫緩開發與驗收，保留既有實驗功能。目前完整 Web 閉環尚未找到受支援的既有對話操作介面，仍維持已實機驗收的人工確認模式。詳見 [Web-first roadmap](docs/WEB-FIRST.md)。
+**目前開發方向（2026-11-29）：** 既有 ChatGPT Web 對話的全自動續接優先；本地 Codex Agent 暫緩開發與驗收，保留既有實驗功能。目前完整 Web 閉環尚未實作，仍維持已實機驗收的人工確認模式，並已加入 Chrome Companion、本機交接及可選自動開啟。詳見 [Web-first roadmap](docs/WEB-FIRST.md)。
 
 個人用 GitHub Actions 開發續接工具。Python 3.12 + Tkinter，無外部伺服器或資料庫服務，核心功能無 Python 第三方執行期套件；可選系統匣使用 pystray / Pillow。
 
@@ -18,7 +18,7 @@
 ## 限制
 
 相同 repo/branch 或 ChatGPT 對話只能有一個活躍任務，避免重複續接。完成通知後暫停輪詢；點擊續接前重新查詢 HEAD 與 CI，狀態變更即暫停。已領取的 CI 事件以本機 SQLite 收據保存（~/.ci-autopilot-receipts.sqlite3），重新啟動或不同程式實例也不重複領取；重新執行 Workflow 產生不同 attempt 時可再次通知。收據在複製前寫入，若後續剪貼簿或瀏覽器失敗，請自行手動續接，避免重複發送。第一次啟動仍會檢查當前 HEAD，即使 CI 已在啟動前完成。只支援 branch HEAD 的 workflow runs，不支援 PR merge SHA 或跨 commit 的下游 workflow。條件式未觸發的指定 workflow 會一直等待。暫時性網路錯誤、分支更新、部分 HTTP 5xx 及限流會依退避時間重試最多 5 次，遵守 Retry-After / RateLimit-Reset；等待超過一小時、憑證錯誤、權限問題或重試耗盡時暫停。分支及 Workflow 選單僅列出目前已啟用的 Workflow，不代表每次 push 都會觸發。
-網頁模式只提供使用者確認的續接操作，不擷取網頁輸出、不自動送出訊息。後續另行整合官方 Agent 無人值守模式。
+網頁模式只提供使用者確認的續接操作，不擷取網頁輸出、不自動送出訊息。後續優先完成既有 Web 對話的剩餘自動化需求，本地 Agent 暫緩。
 尚未完成三平台實機測試；自動打包工作流程已加入，實際產物需待 GitHub Actions 成功。
 
 ## Tests
@@ -210,7 +210,7 @@ CI 收據仍保留完整 SHA / Run ID / Attempt / Conclusion 供歷史查詢，�
 
 ### Chrome Extension：Web Companion 第一階段
 
-新增 [chrome-extension](chrome-extension/README.md)，Manifest V3 + TypeScript，明確點擊才選擇目前對話、儲存本機網址與續接文字、複製文字及切換唯一相符分頁。無相符分頁才開啟指定網址，不讀網頁內容、不自動送出、不存登入憑證。一般 CI 的 Linux job 編譯、執行模擬分頁測試並上傳獨立 Chrome artifact。尚未接桌面 Native Messaging、尚未在真實 Chrome 驗收；既有桌面功能不變。完整 Web 自動化仍受 WEB-FIRST.md 的整合條件限制。無需本地 Agent。
+新增 [chrome-extension](chrome-extension/README.md)，Manifest V3 + TypeScript，明確點擊才選擇目前對話、儲存本機網址與續接文字、複製文字及切換唯一相符分頁。無相符分頁才開啟指定網址，不讀網頁內容、不自動送出、不存登入憑證。一般 CI 的 Linux job 編譯、執行模擬分頁測試並上傳獨立 Chrome artifact。尚未接桌面 Native Messaging、尚未在真實 Chrome 驗收；既有桌面功能不變。完整 Web 自動化尚未實作，剩餘需求見 WEB-FIRST.md。無需本地 Agent。
 
 ### Native Messaging 第二階段：通訊原型
 

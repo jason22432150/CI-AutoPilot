@@ -11,7 +11,7 @@ The prototype accepts a locally fixed 32-character extension ID and checks Chrom
 
 Tests run binary subprocess pipes on macOS, Windows and Linux; Linux Chrome extension CI also sends a real framed request from Node to Python. Tests do not launch Chrome or register the host.
 
-The user-confirmed extension is unchanged. Do not enable unattended sending or output extraction; the supported existing-conversation transport gate in WEB-FIRST.md remains unchanged.
+At Phase 2, the extension is unchanged. Current remaining Web integration requirements are documented in WEB-FIRST.md.
 
 ## Phase 3: source-mode macOS registration
 

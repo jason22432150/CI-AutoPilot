@@ -16,7 +16,7 @@ Manifest V3 / TypeScript，僅提供使用者確認的既有 ChatGPT 對話切�
 
 ## 下一階段
 
-桌面 Native Messaging host 與 Service Worker 尚未整合。需先設計指定 extension ID 配對、限長及版本化訊息協定、使用者確認與事件收據；不擷取回覆或繞過服務限制。完整 Web 閉環仍須符合 docs/WEB-FIRST.md 的整合條件。本地 Agent 維持暫緩。
+桌面 Native Messaging host 與 Service Worker 尚未整合。需先設計指定 extension ID 配對、限長及版本化訊息協定、使用者確認與事件收據；Phase 1 不讀取對話回覆。完整 Web 閉環的剩餘開發需求見 docs/WEB-FIRST.md。本地 Agent 維持暫緩。
 
 ## Phase 2 通訊協定（原型）
 
