@@ -33,3 +33,7 @@ Manifest V3 / TypeScript，僅提供使用者確認的既有 ChatGPT 對話切�
 ## Phase 4（桌面一次性交接，0.1.2）
 
 macOS 桌面 App 在 CI 就緒後可選「交給 Chrome（一次性）」。重新驗證 CI 後，與原續接收據同一 SQLite 交易建立指定對話交接，3 分鐘內有效。Chrome 填入相同對話網址，再點「領取桌面交接」，只填入擴充功能自己的欄位，核對後再點複製並開啟、手動送出。已領取或逾時不自動重試，停止任務撤銷尚未領取資料。若先前已註冊 Phase 3 Host，先用同一 ID 解除註冊，再從本 Commit 來源重新註冊（見 Phase 3 命令）。不讀取 AI 回覆，不執行任意命令，不自動送出；尚待實機整合驗收。
+
+## Phase 5（狀態回報，0.1.3）
+
+領取桌面交接時一併取得 `turn_id`。使用者在 ChatGPT 完成回覆後，將最終一行 `[AUTO:…]` 貼入擴充功能，點「回報狀態至桌面」。Host 只接受相符對話與 turn 的一次性回報；桌面套用既有 CONTINUE／WAIT_CI／停止邏輯。未知標記會讓桌面安全停止。仍不自動送出、不擷取網頁。必須從相符 Commit 來源重新 `uninstall`／`install` Native Host。Apps SDK／MCP 送出路徑見 [INTEGRATION-CANDIDATES.md](../docs/INTEGRATION-CANDIDATES.md)。

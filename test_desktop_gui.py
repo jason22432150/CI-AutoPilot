@@ -459,8 +459,10 @@ class TestDesktopGUI(unittest.TestCase):
             browser.assert_not_called()
         self.assertTrue(self.app.ledger.contains(self.cfg, key))
         request = {"version": 1, "type": "take_handoff", "id": "a"*32, "url": self.cfg["url"]}
-        self.assertEqual(take_handoff(self.ledger_path, request)["handoff"],
-                         {"url": self.cfg["url"], "message": self.cfg["message"]})
+        handoff = take_handoff(self.ledger_path, request)["handoff"]
+        self.assertEqual(handoff["url"], self.cfg["url"])
+        self.assertEqual(handoff["message"], self.cfg["message"])
+        self.assertRegex(handoff["turn_id"], r"^[0-9a-f]{32}$")
         self.assertIsNone(take_handoff(self.ledger_path, request)["handoff"])
         panel.stop()
         self.assertFalse(self.errors)
