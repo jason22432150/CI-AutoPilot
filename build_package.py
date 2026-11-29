@@ -9,7 +9,7 @@ import sys
 import tarfile
 import tempfile
 from pathlib import Path
-from app_icon import write_assets
+from app_icon import write_assets, verify_macos_icon
 from version_info import write_build_info
 from update_stage import stage_package, executable_path
 from macos_package import stage_verified_macos, verify_native_bundle
@@ -73,8 +73,10 @@ def build(expected):
         with (directory / "Contents" / "Info.plist").open("rb") as handle:
             metadata = plistlib.load(handle)
         icon_name = metadata["CFBundleIconFile"]
-        if not (directory / "Contents" / "Resources" / icon_name).is_file():
-            raise RuntimeError("Missing macOS bundle icon")
+        bundled_icon = directory / "Contents" / "Resources" / icon_name
+        if not bundled_icon.is_file() or bundled_icon.read_bytes() != icon.read_bytes():
+            raise RuntimeError("Missing or mismatched macOS bundle icon")
+        verify_macos_icon(bundled_icon)
     elif sys.platform.startswith("linux"):
         shutil.copyfile(icon, directory / "ci-autopilot.png")
     stem = out / f"CI-AutoPilot-{actual}"

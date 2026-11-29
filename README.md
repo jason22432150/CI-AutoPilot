@@ -187,3 +187,7 @@ macOS 新增「啟用選單列」，使用 PyObjC Cocoa NSStatusBar，保留 Doc
 ### macOS 核心續接實機驗收
 
 ca1d309 的使用者回報兩階段共 16/16 項通過，包括 Menu Bar 基本操作、CI 全部完成判斷、剪貼簿與指定 ChatGPT 對話、人工送出與 COMPLETED 回填、重啟保留續接紀錄且不自動續接。詳見 [Alpha 驗收清單](docs/ALPHA-ACCEPTANCE.md)。Codex Agent、全自動網頁續接、自動更新交易與其他平台實機仍未驗收。網頁全自動續接目前未實現。
+
+### macOS 圖示顯示修正
+
+依使用者回報的小尺寸圖示異常，改為較粗、對比鮮明的 CI 流程與完成標記，透明圓角、無小字。macOS 不再手動組合 ICNS resource tags，而使用原生 iconutil 產出 16/32/128/256/512 logical size 及各 @2x 表示；sips 實際解碼檢查，打包後核對 Info.plist 指向的圖示與來源檔完全相同並再解碼。Windows ICO 與 Linux PNG 同步使用新圖案，無新增第三方依賴。新增小尺寸透明度及可見色彩回歸測試；原始異常究竟來自編碼或 Finder/Dock 快取尚未確定，仍需 Mac 實機確認。此修正不變更使用者資料、AI 續接邏輯或 Gatekeeper 設定。

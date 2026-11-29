@@ -2,7 +2,10 @@
 import base64
 import math
 import struct
+import subprocess
+import tempfile
 import zlib
+from functools import lru_cache
 from pathlib import Path
 
 def distance(x, y, ax, ay, bx, by):
@@ -11,24 +14,29 @@ def distance(x, y, ax, ay, bx, by):
     return math.hypot(x - ax - t * dx, y - ay - t * dy)
 
 def pixel(x, y):
-    # Rounded midnight-blue tile with mint CI flow and a check mark.
-    if math.hypot(max(abs(x - .5) - .34, 0), max(abs(y - .5) - .34, 0)) > .115:
+    # Large high-contrast CI pipeline/check symbol, legible in small sizes.
+    # Transparent rounded corners; no text, tiny gears or inset thumbnail.
+    if math.hypot(max(abs(x - .5) - .325, 0), max(abs(y - .5) - .325, 0)) > .15:
         return (0, 0, 0, 0)
-    bg = (20, int(38 + y * 17), int(66 + y * 18), 255)
-    for ax, ay, bx, by in ((.28, .28, .28, .72), (.28, .28, .58, .28),
-                            (.28, .50, .43, .50), (.28, .72, .51, .72)):
-        if distance(x, y, ax, ay, bx, by) < .024:
-            return (91, 218, 203, 255)
-    for cx, cy in ((.28, .28), (.28, .50), (.28, .72), (.58, .28)):
-        if math.hypot(x - cx, y - cy) < .055:
-            return (179, 251, 229, 255)
-    if math.hypot(x - .67, y - .60) < .205:
-        if (distance(x, y, .55, .60, .64, .69) < .028
-                or distance(x, y, .64, .69, .79, .51) < .028):
-            return (17, 48, 57, 255)
-        return (91, 218, 203, 255)
+    bg = (15, int(31 + y * 15), int(45 + y * 16), 255)
+    mint = (86, 234, 204, 255)
+    # Three pipeline nodes, with a large completion mark on the right.
+    if (distance(x, y, .22, .31, .22, .69) < .039
+            or distance(x, y, .22, .31, .47, .31) < .039
+            or distance(x, y, .22, .50, .43, .50) < .039
+            or distance(x, y, .22, .69, .43, .69) < .039):
+        bg = mint
+    for cx, cy in ((.22, .31), (.22, .50), (.22, .69), (.47, .31)):
+        if math.hypot(x - cx, y - cy) < .074:
+            bg = (184, 255, 232, 255)
+    if math.hypot(x - .66, y - .58) < .245:
+        if (distance(x, y, .53, .57, .63, .68) < .042
+                or distance(x, y, .63, .68, .80, .48) < .042):
+            return (12, 42, 43, 255)
+        return mint
     return bg
 
+@lru_cache(maxsize=8)
 def png(size):
     if size not in (16, 32, 48, 64, 128, 256, 512, 1024):
         raise ValueError("Unsupported icon size")
@@ -58,14 +66,37 @@ def ico():
         offset += len(image)
     return struct.pack("<HHH", 0, 1, len(sizes)) + entries + b"".join(images)
 
-def icns():
-    blocks = []
-    for kind, size in ((b"icp4", 16), (b"icp5", 32), (b"icp6", 64),
-                       (b"ic07", 128), (b"ic08", 256), (b"ic09", 512), (b"ic10", 1024)):
-        image = png(size)
-        blocks.append(kind + struct.pack(">I", len(image) + 8) + image)
-    body = b"".join(blocks)
-    return b"icns" + struct.pack(">I", len(body) + 8) + body
+# Apple's iconset filenames include logical and Retina representations.
+MAC_ICONSET = tuple((f"icon_{size}x{size}{suffix}.png", size * scale)
+                    for size in (16, 32, 128, 256, 512)
+                    for suffix, scale in (("", 1), ("@2x", 2)))
+
+def write_macos_icon(path):
+    path = Path(path).resolve()
+    # Avoid hand-constructed ICNS resource tags and platform decoder ambiguity.
+    with tempfile.TemporaryDirectory(prefix="ci-autopilot-icon-") as temp:
+        iconset = Path(temp) / "CI-AutoPilot.iconset"
+        iconset.mkdir()
+        for name, size in MAC_ICONSET:
+            (iconset / name).write_bytes(png(size))
+        subprocess.run(["/usr/bin/iconutil", "-c", "icns", "-o", str(path),
+                        str(iconset)], check=True, timeout=60)
+    verify_macos_icon(path)
+
+def verify_macos_icon(path):
+    """Decode the actual icon with macOS ImageIO via sips."""
+    path = Path(path).resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix="ci-autopilot-icon-check-") as temp:
+        decoded = Path(temp) / "decoded.png"
+        subprocess.run(["/usr/bin/sips", "-s", "format", "png", str(path),
+                        "--out", str(decoded)], check=True, timeout=30,
+                       capture_output=True)
+        data = decoded.read_bytes()
+        if data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) < 24:
+            raise RuntimeError("macOS could not decode the icon")
+        width, height = struct.unpack(">II", data[16:24])
+        if width != height or width < 128:
+            raise RuntimeError("Invalid decoded macOS icon dimensions")
 
 def write_assets(directory, platform):
     directory = Path(directory)
@@ -74,7 +105,7 @@ def write_assets(directory, platform):
     path.write_bytes(png(256))
     if platform == "darwin":
         path = directory / "ci-autopilot.icns"
-        path.write_bytes(icns())
+        write_macos_icon(path)
     elif platform == "win32":
         path = directory / "ci-autopilot.ico"
         path.write_bytes(ico())
