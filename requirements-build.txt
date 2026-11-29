@@ -1,1 +1,2 @@
 PyInstaller==6.22.3
+pystray==0.19.5; sys_platform == "win32" or sys_platform == "linux"

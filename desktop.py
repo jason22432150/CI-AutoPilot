@@ -11,6 +11,7 @@ from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, com
 from ledger import Ledger
 from notifications import notify
 from app_icon import tk_icon
+from tray_bridge import TrayBridge, supported as tray_supported
 from agent_loop import State, validate_binding, loop
 from codex_adapter import run_turn, find_codex, probe_codex
 from timing import response_action
@@ -614,6 +615,8 @@ class App:
             root.iconphoto(True, self.icon)
         root.geometry("840x620")
         self.panels = []
+        self.tray = TrayBridge()
+        self.tray_status = tk.StringVar(value="未啟用系統匣" if tray_supported() else "Dock 最小化模式")
         self.ledger = Ledger(ledger_path if ledger_path is not None else
                              Path.home() / ".ci-autopilot-receipts.sqlite3")
         toolbar = ttk.Frame(root, padding=8)
@@ -623,10 +626,13 @@ class App:
         ttk.Button(toolbar, text="儲存設定", command=self.save_ui).pack(side="left")
         ttk.Button(toolbar, text="全部停止", command=self.stop_all).pack(side="right")
         ttk.Button(toolbar, text="最小化", command=root.iconify).pack(side="right", padx=5)
+        if tray_supported():
+            ttk.Button(toolbar, text="啟用系統匣", command=self.enable_tray).pack(side="right")
         self.overview = tk.StringVar(value="")
         summary_bar = ttk.Frame(root, padding=(8, 0))
         summary_bar.pack(fill="x")
         ttk.Label(summary_bar, textvariable=self.overview).pack(side="left")
+        ttk.Label(summary_bar, textvariable=self.tray_status).pack(side="left", padx=8)
         ttk.Button(summary_bar, text="專案總覽", command=self.show_overview).pack(side="right")
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=8, pady=8)
@@ -726,7 +732,38 @@ class App:
         for p in self.panels:
             p.stop()
 
+    def enable_tray(self):
+        if self.tray.start():
+            self.tray_status.set("正在啟用系統匣…")
+        else:
+            self.tray_status.set("系統匣不支援；使用最小化")
+
+    def handle_tray(self):
+        for event in self.tray.drain():
+            if event == "ready":
+                self.tray_status.set("系統匣已啟動")
+            elif event in {"unavailable", "closed"}:
+                self.tray_status.set("系統匣未運作；仍可從工作列恢復")
+            elif event == "show":
+                self.root.deiconify()
+                self.root.lift()
+            elif event == "stop":
+                self.root.deiconify()
+                self.stop_all()
+            elif event == "quit":
+                self.root.deiconify()
+                self.close()
+                return False
+        return True
+
     def drain(self):
+        if not self.handle_tray():
+            # close() may have declined to exit while an Agent is cleaning up.
+            try:
+                if not self.root.winfo_exists():
+                    return
+            except tk.TclError:
+                return
         for p in self.panels:
             p.drain()
         active = sum(p.active is not None for p in self.panels)
@@ -756,6 +793,7 @@ class App:
                 return
         for p in self.panels:
             p.stop(record=False)
+        self.tray.close()
         self.root.destroy()
 
 def self_test():
@@ -768,6 +806,13 @@ def self_test():
             raise RuntimeError("SQLite unavailable")
     if parse_status("[AUTO:WAIT_CI]") != "WAIT_CI":
         raise RuntimeError("Status parser unavailable")
+    # Frozen Windows builds include the native tray backend. Linux backend
+    # import requires a desktop DISPLAY, so it is not part of headless smoke.
+    if getattr(sys, "frozen", False) and sys.platform == "win32":
+        import pystray
+        from PIL import Image
+        if not pystray.Icon.HAS_MENU or not Image:
+            raise RuntimeError("Windows tray backend unavailable")
     return 0
 
 if __name__ == "__main__":

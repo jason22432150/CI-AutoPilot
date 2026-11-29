@@ -1,6 +1,6 @@
 # CI-AutoPilot
 
-個人用 GitHub Actions 開發續接工具。Python 3.12 + Tkinter，無外部伺服器或資料庫服務，無 Python 第三方執行期套件。
+個人用 GitHub Actions 開發續接工具。Python 3.12 + Tkinter，無外部伺服器或資料庫服務，核心功能無 Python 第三方執行期套件；可選系統匣使用 pystray / Pillow。
 
 ## 使用方式
 
@@ -93,3 +93,7 @@ Agent CLI 的中文輸出使用目前終端機編碼；舊式 CP1252 等無法�
 ### 應用程式圖示與 Alpha 驗收
 
 圖示由 app_icon.py 確定性生成，無第三方 runtime 依賴；macOS 使用 ICNS bundle、Windows 使用 ICO executable resource、Linux 封裝含 PNG 並設定 Tk 視窗圖示。Linux 不會自動安裝 desktop entry。實機外觀尚待驗收。見 [Alpha 驗收清單](docs/ALPHA-ACCEPTANCE.md)。
+
+### 可選系統匣（Windows / Linux 實驗性）
+
+Windows、Linux 主視窗可點「啟用系統匣」，使用 pystray / Pillow；打包納入這些依賴，來源碼模式未安裝時安全退回最小化。Windows 預計支援開啟、全部停止及結束程式選單；Linux Xorg backend 僅預設開啟動作，部分桌面環境或 Wayland 不顯示圖示。macOS 保留 Dock 最小化，未整合原生 menu bar（Tk 與 Cocoa event loop 相容性尚待驗證）。不使用 withdraw 隱藏唯一視窗，工作列/Dock 仍能恢復。所有 tray callback 經 queue 交給 Tk 主執行緒，退出仍沿用 Agent 清理保護。系統匣不等於開機自啟或關機後常駐；原生外觀及實際桌面行為尚需實機驗收。相關文件：https://pystray.readthedocs.io/en/latest/faq.html

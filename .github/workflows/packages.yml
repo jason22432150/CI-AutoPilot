@@ -6,6 +6,7 @@ on:
     paths:
       - build_package.py
       - app_icon.py
+      - tray_bridge.py
       - desktop.py
       - agent_loop.py
       - agent_process.py

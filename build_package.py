@@ -31,6 +31,10 @@ def build(expected):
     icon = write_assets(ROOT / "build" / "icons", sys.platform)
     if sys.platform in ("darwin", "win32"):
         args.extend(["--windowed", "--icon", str(icon)])
+    if sys.platform == "win32":
+        args.extend(["--hidden-import", "pystray._win32"])
+    elif sys.platform.startswith("linux"):
+        args.extend(["--hidden-import", "pystray._xorg"])
     if sys.platform == "darwin":
         args.extend(["--osx-bundle-identifier", "io.github.jason22432150.ciautopilot"])
     subprocess.run(args + ["desktop.py"], cwd=ROOT, check=True)

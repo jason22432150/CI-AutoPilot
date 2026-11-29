@@ -118,3 +118,18 @@ class TestDesktopGUI(unittest.TestCase):
             error.assert_called_once()
             thread.assert_not_called()
         self.assertIsNone(other.active)
+
+    def test_tray_actions_dispatch_on_gui_thread(self):
+        with patch.object(self.app.tray, "start", return_value=True):
+            self.app.enable_tray()
+        self.app.tray.events.put("ready")
+        self.app.tray.events.put("show")
+        self.app.tray.events.put("stop")
+        with patch.object(self.app, "stop_all") as stop:
+            self.assertTrue(self.app.handle_tray())
+            stop.assert_called_once()
+        self.assertEqual(self.app.tray_status.get(), "系統匣已啟動")
+        self.app.tray.events.put("unavailable")
+        self.app.handle_tray()
+        self.assertIn("工作列", self.app.tray_status.get())
+        self.assertFalse(self.errors)
