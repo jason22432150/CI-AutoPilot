@@ -180,4 +180,4 @@ update_helper.py 會將目前完整 App 複製到獨立的 CI-AutoPilot-updater-
 
 ### macOS 原生 Menu Bar（實驗性）
 
-macOS 新增「啟用選單列」，使用 PyObjC Cocoa NSStatusBar，保留 Dock 與 Tk 主視窗。選單列顯示 CI 活躍／就緒數量，選單顯示總專案數、開啟主視窗、全部停止、結束程式；不顯示私人 repo 名稱或對話網址。Cocoa action 只寫入事件佇列，Tk 主執行緒沿用既有停止／退出保護，不啟動第二個 Cocoa event loop。原生 backend 無法初始化時退回 Dock 最小化。macOS 打包包含固定版本 pyobjc-core / pyobjc-framework-Cocoa 12.2.2；來源碼模式可選用 requirements-macos.txt。原生 GUI CI 驗證 status item 建立、計數、action dispatch、重複啟用及移除；封裝 smoke test 檢查 backend 可載入。此為可選功能，不是開機自動啟動或睡眠後持續監控；實機選單列點擊與外觀仍待驗收。Windows/Linux 原有系統匣不變。
+macOS 新增「啟用選單列」，使用 PyObjC Cocoa NSStatusBar，保留 Dock 與 Tk 主視窗。選單列顯示 CI 活躍／就緒數量，選單顯示總專案數、開啟主視窗、全部停止、結束程式；不顯示私人 repo 名稱或對話網址。Cocoa action 只寫入事件佇列，Tk 主執行緒沿用既有停止／退出保護，不啟動第二個 Cocoa event loop。原生 backend 無法初始化時退回 Dock 最小化。macOS 打包包含固定版本 pyobjc-core / pyobjc-framework-Cocoa 12.2.2；來源碼模式可選用 requirements-macos.txt。原生 GUI CI 驗證 status item 建立、計數、action dispatch、重複啟用及移除；封裝 smoke test 檢查 backend 可載入。此為可選功能，不是開機自動啟動或睡眠後持續監控；macOS Commit ca1d309 的選單列啟用、最小化、恢復、監控數字更新及全部停止已獲使用者實機回報通過（8/8），詳見 [Alpha 驗收清單](docs/ALPHA-ACCEPTANCE.md)。結束程式與其餘未回報項目仍待驗收。Windows/Linux 原有系統匣不變。
