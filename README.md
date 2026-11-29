@@ -12,7 +12,7 @@
 4. 在本專案目錄執行 `python desktop.py`：開啟桌面程式（部分 macOS/Linux 使用 python3）。
 5. 點選「新增專案」，各分頁填入 owner/repo、branch、指定 Workflow ID（逗號分隔）及 ChatGPT 對話網址，分別開始監控。
 6. 每個分頁獨立以設定間隔（預設 30 秒）檢查目前 branch HEAD 的所有指定 Workflow；同一結果連續兩次確認後通知，成功、失敗、取消均可觸發。
-7. 按「複製繼續並開啟對話」，自行貼上並送出；AI 回覆後貼入最後一行狀態標記並確認。若標記為 WAIT_CI，立即查詢 GitHub，之後依設定間隔查詢直到所有指定 Workflow 完成，並經連續兩次一致確認。CONTINUE 表示 AI 可直接續接，若沒有新 CI 可手動繼續；若有新 CI，請開始監控。HUMAN_REQUIRED、COMPLETED、CONTEXT_LIMIT、BLOCKED 或無法辨識的標記立即停止。
+7. 按「複製繼續並開啟對話」，自行貼上並送出；AI 回覆後貼入最後一行狀態標記並確認。若標記為 WAIT_CI，立即查詢 GitHub，之後依設定間隔查詢直到所有指定 Workflow 完成，並經連續兩次一致確認。CONTINUE 表示 AI 可直接續接：僅在本機仍有等待確認的回覆、使用者確認最新完整回覆後，領取一輪並複製續接文字、開啟指定原對話；仍由使用者自行貼上送出。HUMAN_REQUIRED、COMPLETED、CONTEXT_LIMIT、BLOCKED 或無法辨識的標記立即停止。
 8. 可儲存設定、移除分頁或全部停止。重新開啟程式會載入專案清單，但不自動啟動監控。舊版單專案設定自動遷移。
 
 ## 限制
@@ -191,3 +191,7 @@ ca1d309 的使用者回報兩階段共 16/16 項通過，包括 Menu Bar 基本�
 ### macOS 圖示顯示修正
 
 依使用者回報的小尺寸圖示異常，改為較粗、對比鮮明的 CI 流程與完成標記，透明圓角、無小字。macOS 不再手動組合 ICNS resource tags，而使用原生 iconutil 產出 16/32/128/256/512 logical size 及各 @2x 表示；sips 實際解碼檢查，打包後核對 Info.plist 指向的圖示與來源檔完全相同並再解碼。Windows ICO 與 Linux PNG 同步使用新圖案，無新增第三方依賴。新增小尺寸透明度及可見色彩回歸測試；原始異常究竟來自編碼或 Finder/Dock 快取尚未確定，但 ba6523d 已取得使用者實機回報 6/6 通過，包含 Finder、Dock、Launchpad／啟動器圖示及 Menu Bar；詳見 [Alpha 驗收清單](docs/ALPHA-ACCEPTANCE.md)。此修正不變更使用者資料、AI 續接邏輯或 Gatekeeper 設定。
+
+### Web 人工確認的直接續接（CONTINUE）
+
+回填 CONTINUE 不再直接停止任務。只允許等待確認回覆的綁定，使用者確認最新完整回覆後，SQLite 交易檢查續接輪數與連敗上限、累計一輪且保留 CI 連敗數，維持 awaiting_response，再複製續接文字與開啟原對話。此輪不產生虛假的 CI 收據；「本機 CI 續接紀錄」仍只顯示 CI 事件，輪數上限則包含直接續接。取消確認不領取，不開啟瀏覽器；錯誤時不自動重播。手動輸入無法驗證遠端回覆 ID 或防止使用者重貼舊 marker，每次必須自行確認最新回覆。仍非 Web 全自動續接，無 DOM 擷取、無自動送出、無本地 Agent 變更。

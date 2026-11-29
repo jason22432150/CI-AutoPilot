@@ -302,7 +302,7 @@ class ProjectPanel:
                 "monitoring": "上次監控中斷；按開始監控重新查詢 CI",
                 "ready": "上次 CI 已完成；按開始監控重新驗證",
                 "verifying": "上次續接驗證中斷；按開始監控重新驗證",
-                "awaiting_response": "上次已領取 CI；請確認 ChatGPT 是否已送出及回覆，再輸入狀態標記",
+                "awaiting_response": "上次已領取續接；請確認 ChatGPT 是否已送出及回覆，再輸入狀態標記",
                 "paused": "上次任務暫停；請檢查後手動開始",
                 "stopped": "上次已停止；不會自動恢復"
             }
@@ -691,9 +691,12 @@ class ProjectPanel:
             self.stop()
             self.status.set("保存續接紀錄失敗：" + str(exc))
             return
+        self.ready_key = None
+        self.open_manual_handoff(info)
+
+    def open_manual_handoff(self, info):
         url = self.active["url"]
         _, message = monitor_options(self.active)
-        self.ready_key = None
         try:
             self.app.root.clipboard_clear()
             self.app.root.clipboard_append(message)
@@ -703,8 +706,48 @@ class ProjectPanel:
                 self.status.set(info + "；已複製訊息，請自行開啟指定對話")
         except Exception as exc:
             self.stop(record=False)
-            self.status.set("已記錄 CI 續接，但剪貼簿或瀏覽器操作失敗；請手動續接：" + str(exc))
+            self.status.set("已記錄續接，但剪貼簿或瀏覽器操作失敗；請手動確認，不要重複領取")
         self.app.refresh_tab(self)
+
+    def direct_continue(self):
+        """User-confirmed continuation of the same Web conversation, without CI."""
+        if self.discovering or self.app.update_pending:
+            self.status.set("正在查詢或準備更新；請稍後確認 AI 狀態")
+            return
+        cfg = self.config()
+        generation = self.generation
+        try:
+            ids = parse_workflow_ids(cfg["ids"])
+            validate(cfg["repo"], cfg["branch"], ids, cfg["url"])
+            monitor_options(cfg)
+            limits(cfg)
+            if self.app.ledger.load_checkpoint(cfg) != "awaiting_response":
+                self.status.set("沒有等待確認的 AI 回覆；不會直接續接")
+                return
+            if binding_conflict([p.active for p in self.app.panels if p is not self and p.active], cfg):
+                raise ValueError("其他執行中的專案已使用相同 Repository/Branch 或對話")
+            if not messagebox.askyesno("確認直接續接",
+                    "請確認這是指定對話最新且已完整結束的 AI 回覆。"
+                    "確認後會領取一輪、複製續接文字並開啟原對話；仍須自行送出。"
+                    "不要重複使用上一輪的狀態標記。", parent=self.app.root):
+                self.status.set("已取消直接續接；仍等待 AI 回覆確認")
+                return
+            if (generation != self.generation or cfg != self.config()
+                    or self.discovering or self.app.update_pending
+                    or binding_conflict([p.active for p in self.app.panels if p is not self and p.active], cfg)):
+                return
+            self.app.save()
+            claimed, info = self.app.ledger.claim_direct(cfg)
+            if not claimed:
+                self.status.set("未續接：" + info)
+                return
+        except Exception:
+            self.status.set("直接續接檢查或紀錄失敗；請先確認任務狀態")
+            return
+        self.stop(record=False)
+        self.active = cfg
+        self.set_locked(True)
+        self.open_manual_handoff(info)
 
     def apply_marker(self):
         if self.active and self.active.get("_mode") == "agent":
@@ -724,8 +767,7 @@ class ProjectPanel:
         elif action == "monitor":
             self.start(confirmed_response=True)
         else:
-            self.stop()
-            self.status.set("AI 表示可直接續接；若無新 CI，請在指定對話手動繼續。若有新 CI，請開始監控。")
+            self.direct_continue()
 
 class App:
     def __init__(self, root, config_path=None, ledger_path=None, agent_path=None):

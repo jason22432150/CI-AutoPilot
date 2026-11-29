@@ -46,3 +46,23 @@ class TestBudget(unittest.TestCase):
         for value in ("0", "x", "10001"):
             with self.assertRaises(ValueError):
                 limits({**self.cfg, "max_rounds": value})
+
+    def test_direct_requires_pending_response_and_preserves_failure_count(self):
+        self.assertFalse(self.db.claim_direct(self.cfg)[0])
+        self.assertTrue(self.db.claim_guarded(self.cfg, self.key(1, "failure"))[0])
+        self.assertTrue(self.db.claim_direct(self.cfg)[0])
+        self.assertEqual(self.db.budget(self.cfg), (2, 1, None))
+        self.assertEqual(self.db.load_checkpoint(self.cfg), "awaiting_response")
+        self.assertEqual(len(self.db.history(self.cfg)), 1)
+        self.assertTrue(self.db.claim_direct(self.cfg)[0])
+        self.assertFalse(self.db.claim_direct(self.cfg)[0])
+        self.assertEqual(self.db.budget(self.cfg)[:2], (3, 1))
+        self.assertFalse(self.db.claim_guarded(self.cfg, self.key(2))[0])
+
+    def test_direct_cannot_bypass_ci_failure_limit_or_stopped_phase(self):
+        for n in (1, 2):
+            self.assertTrue(self.db.claim_guarded(self.cfg, self.key(n, "failure"))[0])
+        self.assertFalse(self.db.claim_direct(self.cfg)[0])
+        self.db.reset_budget(self.cfg)
+        self.db.checkpoint(self.cfg, "stopped")
+        self.assertFalse(self.db.claim_direct(self.cfg)[0])

@@ -107,7 +107,7 @@ class Ledger:
     def blocked(config, rounds, failures):
         max_rounds, max_failures = limits(config)
         if rounds >= max_rounds:
-            return "已達 CI 續接輪數上限"
+            return "已達續接輪數上限"
         if failures >= max_failures:
             return "已達連續 CI 非成功上限"
         return None
@@ -154,5 +154,33 @@ class Ledger:
                     failures=excluded.failures""", (binding(config), rounds, failures))
                 self._checkpoint(db, config, "awaiting_response")
                 return True, f"CI 續接 {rounds} 輪；連續非成功 {failures} 輪"
+        finally:
+            db.close()
+
+    def claim_direct(self, config):
+        """Reserve one explicitly confirmed non-CI handoff, preserving CI failures.
+
+        The caller must confirm a fresh final CONTINUE marker with the user.
+        There is no remote message identifier in manual Web mode. Do not
+        create a fake CI receipt or automatically retry an uncertain handoff.
+        """
+        db = self.connect()
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                row = db.execute("SELECT phase FROM checkpoints WHERE binding=?",
+                                 (binding(config),)).fetchone()
+                if not row or row[0] != "awaiting_response":
+                    return False, "沒有等待確認的 AI 回覆"
+                rounds, failures = self.counters(db, config)
+                reason = self.blocked(config, rounds, failures)
+                if reason:
+                    return False, reason
+                rounds += 1
+                db.execute("""INSERT INTO budgets(binding,rounds,failures) VALUES (?,?,?)
+                    ON CONFLICT(binding) DO UPDATE SET rounds=excluded.rounds,
+                    failures=excluded.failures""", (binding(config), rounds, failures))
+                self._checkpoint(db, config, "awaiting_response")
+                return True, f"直接續接已領取；累計 {rounds} 輪；連續 CI 非成功 {failures} 輪"
         finally:
             db.close()

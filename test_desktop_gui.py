@@ -369,3 +369,39 @@ class TestDesktopGUI(unittest.TestCase):
         bridge.close()
         self.assertIsNone(bridge.item)
         self.assertFalse(self.errors)
+
+    def test_direct_continue_from_pending_response(self):
+        panel = self.app.panels[0]
+        self.app.ledger.claim_guarded(self.cfg, ("sha", ((1, 1, "success"),)))
+        panel.marker.insert(0, "[AUTO:CONTINUE]")
+        with patch("desktop.messagebox.askyesno", return_value=True), patch(
+                "desktop.webbrowser.open", return_value=True) as browser, patch(
+                "desktop.threading.Thread") as thread:
+            panel.apply_marker()
+            browser.assert_called_once_with(self.cfg["url"])
+            thread.assert_not_called()
+        self.assertEqual(self.root.clipboard_get(), self.cfg["message"])
+        self.assertIsNotNone(panel.active)
+        self.assertEqual(self.app.ledger.load_checkpoint(self.cfg), "awaiting_response")
+        self.assertEqual(self.app.ledger.budget(self.cfg)[:2], (2, 0))
+        self.assertEqual(len(self.app.ledger.history(self.cfg)), 1)
+        panel.marker.insert(0, "[AUTO:COMPLETED]")
+        panel.apply_marker()
+        self.assertIsNone(panel.active)
+        self.assertFalse(self.errors)
+
+    def test_direct_continue_cancel_and_missing_pending(self):
+        panel = self.app.panels[0]
+        with patch("desktop.messagebox.askyesno", return_value=False) as ask, patch(
+                "desktop.webbrowser.open") as browser:
+            panel.marker.insert(0, "[AUTO:CONTINUE]")
+            panel.apply_marker()
+            ask.assert_not_called()
+            self.app.ledger.checkpoint(self.cfg, "awaiting_response")
+            panel.marker.insert(0, "[AUTO:CONTINUE]")
+            panel.apply_marker()
+            ask.assert_called_once()
+            browser.assert_not_called()
+        self.assertEqual(self.app.ledger.budget(self.cfg)[:2], (0, 0))
+        self.assertEqual(self.app.ledger.load_checkpoint(self.cfg), "awaiting_response")
+        self.assertFalse(self.errors)
