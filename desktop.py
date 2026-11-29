@@ -1,5 +1,6 @@
 """Multi-project local desktop UI."""
 import queue
+from contextlib import ExitStack
 import sys
 import sqlite3
 import threading
@@ -19,6 +20,7 @@ from update_prepare import installed_app, prepare_update
 from tray_bridge import TrayBridge, supported as tray_supported
 from agent_loop import State, validate_binding, loop
 from agent_lock import agent_lock, lock_directory, AgentBusy
+from desktop_lock import desktop_lock, DesktopBusy
 from codex_adapter import run_turn, find_codex, probe_codex
 from timing import response_action
 from projects import FIELDS, load_projects, save_projects, new_project, binding_conflict, limits, monitor_options
@@ -1144,6 +1146,27 @@ def verify_build(expected):
         return 1
     return self_test()
 
+def run_desktop(home=None):
+    """Hold the per-user lock before reading settings until the GUI exits."""
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(desktop_lock(home))
+        except DesktopBusy:
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                messagebox.showwarning("CI-AutoPilot 無法啟動",
+                    "CI-AutoPilot 可能已在執行，或本機排他鎖無法取得。"
+                    "請先從 Dock／工作列返回原視窗，或完全退出原程式後再試。",
+                    parent=root)
+            finally:
+                root.destroy()
+            return 1
+        root = tk.Tk()
+        App(root)
+        root.mainloop()
+    return 0
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--verify-build":
         sys.exit(verify_build(sys.argv[2]))
@@ -1151,6 +1174,4 @@ if __name__ == "__main__":
         sys.exit(self_test())
     if sys.argv[1:] == ["--tls-self-test"]:
         sys.exit(tls_self_test())
-    root = tk.Tk()
-    App(root)
-    root.mainloop()
+    sys.exit(run_desktop())

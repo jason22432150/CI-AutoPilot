@@ -145,3 +145,7 @@ update_swap.py 提供離線替換的內部 primitive：只接受標準 App 名�
 ### 安全解壓核心（內部 CI 驗證）
 
 update_stage.py 僅將已信任的內層 ZIP/TAR.GZ 封裝展開至獨立私有暫存目錄，限制成員數、單檔與總展開大小，拒絕絕對路徑、路徑穿越、重複／大小寫碰撞、非目錄祖先及特殊檔案；Windows 拒絕連結與保留裝置名，Unix 連結限制在 App 樹內，最後解析 symlink chain。五平台打包流程額外解壓真正產出的封裝，再執行精確 Commit 離線 smoke test。macOS 此測試解壓不還原 AppleDouble/resource fork、ACL 或完整原生 metadata，並非正式 macOS 安裝器；尚需原生 metadata/簽章驗收。模組未接 GUI、未整合程序互斥或自動替換。不得將任意未驗證的封裝當成可信輸入。
+
+### 桌面應用程式跨程序互斥
+
+正式桌面入口啟動時先取得家目錄的 .ci-autopilot-desktop.lock，再讀取設定與開啟 SQLite；同一使用者的不同安裝位置或版本（支援此鎖的版本）共用鎖。第二個執行個體無法取得鎖時提示返回原視窗，不會初始化 App 或寫入專案資料。保留 lock 檔本身，OS 在程序退出（含異常終止）時釋放鎖。來源碼 GUI 測試可直接建立 App 使用隔離資料，不屬正式入口；離線 --self-test、--verify-build、--tls-self-test 不取得桌面鎖，也不讀寫使用者任務。此鎖僅保護遵守同一鎖協定的桌面程序，不阻止舊版或其他 CLI 直接存取資料，也不構成完整的自動安裝器。未整合 offline swap 與獨立 updater，不得在 App 執行中使用內部替換核心。跨程序測試涵蓋互斥、正常退出、異常退出及鎖不可用。
