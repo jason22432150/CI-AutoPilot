@@ -66,6 +66,19 @@ class Ledger:
         finally:
             db.close()
 
+    def history(self, config, limit=200):
+        """Return local claimed events, most recent first; never query GitHub."""
+        if not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("Invalid history limit")
+        db = self.connect()
+        try:
+            rows = db.execute("""SELECT event,created_at FROM receipts
+                WHERE binding=? ORDER BY created_at DESC, rowid DESC LIMIT ?""",
+                (binding(config), limit)).fetchall()
+            return [(json.loads(event), created) for event, created in rows]
+        finally:
+            db.close()
+
     def contains(self, config, key):
         db = self.connect()
         try:

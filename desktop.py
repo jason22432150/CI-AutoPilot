@@ -80,6 +80,7 @@ class ProjectPanel:
         self.next_button = ttk.Button(buttons, text="複製繼續並開啟對話",
                                       command=self.continue_chat, state="disabled")
         self.next_button.pack(side="left")
+        ttk.Button(buttons, text="續接紀錄", command=self.show_history).pack(side="left", padx=4)
         ttk.Label(frame, text="AI 回覆結束後貼上最後一行狀態標記").grid(
             row=6, column=0, columnspan=2, sticky="w", pady=(16, 4))
         self.marker = ttk.Entry(frame)
@@ -90,6 +91,40 @@ class ProjectPanel:
         self.log.grid(row=9, column=0, columnspan=2, sticky="nsew")
         frame.rowconfigure(9, weight=1)
         self.restore_hint(config)
+
+    def show_history(self):
+        cfg = self.active or self.config()
+        try:
+            ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
+            validate(cfg["repo"], cfg["branch"], ids, cfg["url"])
+            rows = self.app.ledger.history(cfg)
+        except Exception as exc:
+            messagebox.showerror("無法讀取紀錄", str(exc))
+            return
+        dialog = tk.Toplevel(self.frame)
+        dialog.title("本機 CI 續接紀錄 — " + cfg["repo"])
+        dialog.geometry("780x380")
+        ttk.Label(dialog, text="最近 200 筆已領取事件（UTC），不代表 AI 已實際送出訊息。").pack(anchor="w", padx=8, pady=8)
+        panel = ttk.Frame(dialog)
+        panel.pack(fill="both", expand=True, padx=8, pady=8)
+        view = ttk.Treeview(panel, columns=("time", "sha", "result"), show="headings")
+        for key, label, width in (("time", "領取時間 UTC", 160), ("sha", "Commit", 100),
+                                  ("result", "Run ID / Attempt / 結果", 450)):
+            view.heading(key, text=label)
+            view.column(key, width=width)
+        scroll = ttk.Scrollbar(panel, orient="vertical", command=view.yview)
+        view.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        view.pack(fill="both", expand=True)
+        for index, (event, created) in enumerate(rows):
+            sha, runs = event
+            view.insert("", "end", text=str(index),
+                                 values=(created, sha[:12], f"{len(runs)} 個 CI 執行"))
+            # One row per run keeps matrix of results readable without truncation.
+            for run_id, attempt, result in runs:
+                view.insert("", "end", values=("", sha[:12], f"{run_id} / {attempt} / {result}"))
+        if not rows:
+            ttk.Label(dialog, text="目前沒有已領取的 CI 紀錄").pack(pady=8)
 
     def restore_hint(self, cfg):
         try:

@@ -48,3 +48,36 @@ jobs:
           path: packages/*
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: CI-AutoPilot-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify all five packages and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          for file in CI-AutoPilot-macos-arm64.zip CI-AutoPilot-macos-x64.zip CI-AutoPilot-windows-x64.zip CI-AutoPilot-linux-x64.tar.gz CI-AutoPilot-linux-arm64.tar.gz; do
+            test -s "$file"
+            test -s "$file.sha256"
+            sha256sum --check "$file.sha256"
+          done
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 10
+      - name: Create draft prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" release-assets/* --verify-tag --draft --prerelease --title "CI-AutoPilot $TAG" --notes "Personal-use preview: GitHub Actions monitoring and manually confirmed ChatGPT web handoff. Unattended web automation is not implemented. Unsigned/not notarized; desktop acceptance testing is pending."

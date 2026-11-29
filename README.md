@@ -47,3 +47,9 @@
 打包提供 macOS arm64/x64、Windows x64、Linux arm64/x64 五種目標。工作流程在打包設定變更、版本 tag 或手動執行時觸發，避免每次小修改都重新打包。下載後的執行檔包含離線 --self-test，可驗證 Tcl、SQLite、狀態解析；並非 GUI 或真實 GitHub 驗收。
 
 主視窗提供活躍任務數及「專案總覽」，雙擊專案可切回其分頁。
+
+### 本機續接紀錄及預發布
+
+每個專案的「續接紀錄」可查詢最近 200 筆已領取 CI 事件，顯示 UTC 領取時間、Commit SHA、Run ID、Attempt 和結果。不是完整 GitHub Actions 歷史，也不代表 AI 已送出訊息。紀錄只從本機 SQLite 讀取。
+
+版本 tag（v*）觸發五平台打包；全部成功後驗證五份封裝及五份 SHA-256 校驗檔，再建立 GitHub draft prerelease。發布前須確認產物及實機驗收；普通 main push 不會自動建立 Release。尚無正式簽章，網頁模式仍為人工確認續接。
