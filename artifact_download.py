@@ -9,21 +9,19 @@ import urllib.request
 from pathlib import Path
 
 from artifact_verify import can_verify, verify_artifact
-from github_tls import github_context
+from github_tls import github_context, NoRedirect
 from version_info import PREFIX, SHA, positive_id
 
 class DownloadCancelled(Exception):
     pass
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
 def allowed_storage(url):
     try:
+        if not isinstance(url, str) or any(ord(c) <= 32 or ord(c) == 127 or c == "\\" for c in url):
+            return False
         parts = urllib.parse.urlsplit(url)
         host = parts.hostname or ""
-        return (parts.scheme == "https" and not parts.username and not parts.password
+        return (parts.scheme == "https" and parts.username is None and parts.password is None
                 and parts.port in (None, 443) and not parts.fragment
                 and bool(re.fullmatch(r"[a-z0-9.-]+", host))
                 and any(host.endswith(suffix) for suffix in

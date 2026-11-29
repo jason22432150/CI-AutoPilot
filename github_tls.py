@@ -6,6 +6,11 @@ import urllib.request
 from pathlib import Path
 import certifi
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Do not forward authenticated requests to any redirect destination."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
 def bundled_context():
     # Explicit CA file also checks that PyInstaller collected certifi's data.
     return ssl.create_default_context(cafile=certifi.where())

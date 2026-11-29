@@ -11,7 +11,7 @@ import urllib.error
 import time
 import socket
 import ssl
-from github_tls import github_context
+from github_tls import github_context, NoRedirect
 from email.utils import parsedate_to_datetime
 from dataclasses import dataclass
 
@@ -135,6 +135,7 @@ class GitHub:
     def __init__(self, token):
         self.token = token
         self._context = None
+        self._opener = None
 
     def get(self, path, params=None):
         url = "https://api.github.com" + path
@@ -148,9 +149,18 @@ class GitHub:
         })
         if self._context is None:
             self._context = github_context()
+        if self._opener is None:
+            self._opener = urllib.request.build_opener(
+                NoRedirect(), urllib.request.HTTPSHandler(context=self._context))
         try:
-            with urllib.request.urlopen(request, timeout=15, context=self._context) as response:
+            with self._opener.open(request, timeout=15) as response:
                 return json.load(response)
+        except urllib.error.HTTPError as exc:
+            if 300 <= exc.code < 400:
+                exc.close()
+                raise RuntimeError("GitHub API 回傳非預期轉址；請確認專案名稱或網路設定。"
+                                   "程式未將授權傳送至轉址目的地。") from None
+            raise
         except urllib.error.URLError as exc:
             if isinstance(exc.reason, ssl.SSLCertVerificationError):
                 raise RuntimeError("GitHub HTTPS 憑證驗證失敗；請檢查系統日期、網路代理或受信任 CA 設定。"

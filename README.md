@@ -173,3 +173,7 @@ update_helper.py 會將目前完整 App 複製到獨立的 CI-AutoPilot-updater-
 ### 更新成功後選擇重啟
 
 更新器僅在更新交易與結果寫入均成功時提供「立即開啟新版」確認。重啟前再次核對 plan/result 的舊新版 Commit 與離線健康檢查，以獨立 native runtime 啟動原安裝位置的新版，不啟動備份、不帶入續接參數、不自動恢復監控。使用者可拒絕重啟，失敗時提示手動檢查。更新器複本與 journal 不自動刪除：請先確認新版正常開啟且不再需要復原，再人工清理已退出的更新器目錄；保留舊版備份直到實機驗收完成。成功啟動程序不等於已驗證 GUI 正常呈現。
+
+### GitHub API 授權轉址隔離
+
+一般 API 查詢與 Artifact 下載均禁止 urllib 自動 HTTP redirect。一般查詢若收到 3xx（包含同站重新命名／搬移）會安全停止，請確認專案名稱，不向轉址目的地傳送 Bearer Token；Artifact API 仍僅接受預期 302，再以沒有 Authorization 的獨立請求存取允許的 HTTPS 儲存主機。額外拒絕空 userinfo、反斜線與控制字元。測試使用模擬 HTTPS 回應及實際 redirect handler，不連線外部測試站點；TLS 驗證策略不變。

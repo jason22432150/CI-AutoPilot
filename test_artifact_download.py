@@ -48,7 +48,10 @@ class TestDownload(unittest.TestCase):
     def test_invalid_redirect_rejected(self):
         for url in ("http://test.blob.core.windows.net/a", "https://localhost/a",
                     "https://test.blob.core.windows.net.evil.com/a",
-                    "https://user@test.blob.core.windows.net/a"):
+                    "https://user@test.blob.core.windows.net/a",
+                    "https://@test.blob.core.windows.net/a",
+                    "https://test.blob.core.windows.net/a\\b",
+                    "https://test.blob.core.windows.net/a\n"):
             self.assertFalse(allowed_storage(url))
         opener = self.opener(url="https://evil.test/a")
         with patch("artifact_download.urllib.request.build_opener", return_value=opener):
