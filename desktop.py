@@ -14,6 +14,7 @@ from app_icon import tk_icon
 from github_tls import bundled_context, tls_self_test
 from version_info import read_build_info, build_label, check_update_candidate
 from artifact_verify import can_verify, verify_artifact
+from artifact_download import can_download, download_artifact, DownloadCancelled
 from tray_bridge import TrayBridge, supported as tray_supported
 from agent_loop import State, validate_binding, loop
 from agent_lock import agent_lock, lock_directory, AgentBusy
@@ -731,6 +732,8 @@ class App:
         self.update_pending = False
         self.update_url = None
         self.update_candidate = None
+        self.download_cancel = None
+        self.download_progress = queue.Queue()
         root.title("CI-AutoPilot · " + build_label(self.build_info))
         # Some native themes (notably Aqua) do not honor custom colors.
         # The explicit disabled label remains visible in those themes.
@@ -769,6 +772,14 @@ class App:
         self.download_button.pack(side="right")
         self.verify_button = ActionButton(version_bar, text="驗證下載檔", command=self.start_verify_download, state="disabled")
         self.verify_button.pack(side="right", padx=4)
+        download_bar = ttk.Frame(root, padding=(8, 0))
+        download_bar.pack(fill="x")
+        self.transfer_status = tk.StringVar(value="")
+        ttk.Label(download_bar, textvariable=self.transfer_status, wraplength=500).pack(side="left", fill="x", expand=True)
+        self.transfer_button = ActionButton(download_bar, text="下載並驗證", command=self.start_download, state="disabled")
+        self.transfer_button.pack(side="right", padx=4)
+        self.cancel_download_button = ActionButton(download_bar, text="取消下載", command=self.cancel_download, state="disabled")
+        self.cancel_download_button.pack(side="right")
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=8, pady=8)
         try:
@@ -790,7 +801,9 @@ class App:
         self.update_candidate = None
         self.verify_button.set_enabled(False)
         self.download_button.set_enabled(False)
+        self.transfer_button.set_enabled(False)
         self.update_button.set_enabled(False)
+        self.transfer_status.set("")
         self.update_status.set("檢查 Alpha 建置及 CI…")
         info = dict(self.build_info)
         def worker():
@@ -802,10 +815,22 @@ class App:
         threading.Thread(target=worker, daemon=True).start()
 
     def drain_update(self):
+        while True:
+            try:
+                received, total = self.download_progress.get_nowait()
+            except queue.Empty:
+                break
+            if self.download_cancel is not None and not self.download_cancel.is_set():
+                self.transfer_status.set(f"下載 {received * 100 // total}%（{received}/{total} bytes）"
+                                         if received < total else "下載完成；正在驗證…")
         try:
             message, candidate = self.update_events.get_nowait()
         except queue.Empty:
             return
+        if self.download_cancel is not None:
+            self.download_cancel = None
+            self.cancel_download_button.set_enabled(False)
+            self.transfer_status.set("")
         self.update_pending = False
         self.update_candidate = candidate
         self.update_url = candidate["url"] if candidate else None
@@ -813,6 +838,7 @@ class App:
         self.update_button.set_enabled(True)
         self.download_button.set_enabled(candidate is not None)
         self.verify_button.set_enabled(can_verify(candidate))
+        self.transfer_button.set_enabled(can_download(candidate))
 
     def open_update(self):
         if self.update_url:
@@ -830,6 +856,7 @@ class App:
         self.update_button.set_enabled(False)
         self.download_button.set_enabled(False)
         self.verify_button.set_enabled(False)
+        self.transfer_button.set_enabled(False)
         self.update_status.set("正在驗證外層 Artifact 與內層封裝…")
         def worker():
             try:
@@ -841,6 +868,40 @@ class App:
                 message = "無法驗證 ZIP；請重新下載原始 Artifact"
             self.update_events.put((message, candidate))
         threading.Thread(target=worker, daemon=True).start()
+
+    def start_download(self):
+        if self.update_pending or not can_download(self.update_candidate):
+            return
+        parent = filedialog.askdirectory(parent=self.root, title="選擇新版下載目錄")
+        if not parent:
+            return
+        candidate = dict(self.update_candidate)
+        cancel = self.download_cancel = threading.Event()
+        self.update_pending = True
+        for button in (self.update_button, self.download_button, self.verify_button, self.transfer_button):
+            button.set_enabled(False)
+        self.cancel_download_button.set_enabled(True)
+        self.update_status.set("下載 Alpha 建置；不會安裝或停止監控")
+        self.transfer_status.set("準備下載…")
+        def worker():
+            try:
+                path = download_artifact(parent, candidate, get_token(), cancel,
+                                         lambda received, total: self.download_progress.put((received, total)))
+                message = "下載與雙層 SHA-256 驗證通過；檔案：" + str(path)
+            except DownloadCancelled:
+                message = "已取消下載；未安裝更新"
+            except ValueError as exc:
+                message = "下載失敗：" + str(exc) if not cancel.is_set() else "已取消下載"
+            except Exception:
+                message = "下載或驗證失敗；請重新檢查更新，或使用瀏覽器下載"
+            self.update_events.put((message, candidate))
+        threading.Thread(target=worker, daemon=False).start()
+
+    def cancel_download(self):
+        if self.download_cancel is not None:
+            self.download_cancel.set()
+            self.cancel_download_button.set_enabled(False)
+            self.transfer_status.set("取消中；等待下載清理…")
 
     def add(self, config=None):
         panel = ProjectPanel(self, config or new_project())
@@ -968,6 +1029,10 @@ class App:
         self.root.after(200, self.drain)
 
     def close(self):
+        if self.download_cancel is not None:
+            self.cancel_download()
+            messagebox.showinfo("下載停止中", "請等下載清理完成後再結束程式。")
+            return
         if any(p.active for p in self.panels):
             choice = messagebox.askyesnocancel("監控仍在進行",
                 "是：最小化並繼續監控\n否：結束程式\n取消：返回")

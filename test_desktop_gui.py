@@ -263,3 +263,25 @@ class TestDesktopGUI(unittest.TestCase):
         self.app.drain_update()
         self.assertFalse(self.app.verify_button.instate(["disabled"]))
         self.assertFalse(self.errors)
+
+    def test_download_cancel_and_control_states(self):
+        candidate = dict(url="https://github.com/jason22432150/CI-AutoPilot/actions/runs/20/artifacts/45",
+                         artifact_id=45, commit="b"*40, target="macos-arm64",
+                         digest="sha256:"+"c"*64, size=100)
+        self.app.update_events.put(("可用建置", candidate))
+        self.app.drain_update()
+        self.assertFalse(self.app.transfer_button.instate(["disabled"]))
+        with patch("desktop.filedialog.askdirectory", return_value=str(Path(self.tmp.name))), patch("desktop.threading.Thread") as thread:
+            self.app.start_download()
+            thread.assert_called_once()
+        self.assertTrue(self.app.update_pending)
+        self.assertFalse(self.app.cancel_download_button.instate(["disabled"]))
+        self.assertTrue(self.app.transfer_button.instate(["disabled"]))
+        self.app.cancel_download()
+        self.assertTrue(self.app.download_cancel.is_set())
+        self.app.update_events.put(("已取消下載", candidate))
+        self.app.drain_update()
+        self.assertIsNone(self.app.download_cancel)
+        self.assertFalse(self.app.transfer_button.instate(["disabled"]))
+        self.assertTrue(self.app.cancel_download_button.instate(["disabled"]))
+        self.assertFalse(self.errors)
