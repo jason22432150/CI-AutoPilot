@@ -198,3 +198,14 @@ class TestDesktopGUI(unittest.TestCase):
         panel.marker.delete(0, "end")
         self.assertTrue(panel.marker_button.instate(["disabled"]))
         self.assertFalse(self.errors)
+
+    def test_repeated_poll_only_logs_once(self):
+        panel = self.app.panels[0]
+        for _ in range(3):
+            panel.events.put((panel.generation, "poll", "same CI status"))
+        panel.drain()
+        self.assertEqual(panel.log.get("1.0", "end").count("same CI status"), 1)
+        panel.events.put((panel.generation, "poll", "new CI status"))
+        panel.drain()
+        self.assertIn("new CI status", panel.log.get("1.0", "end"))
+        self.assertFalse(self.errors)

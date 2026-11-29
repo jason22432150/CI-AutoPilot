@@ -225,3 +225,38 @@ def completed_key(expected, sha, runs):
         return None
     return (sha, tuple(sorted((r["id"], r.get("run_attempt", 1), r["conclusion"])
                               for r in selected)))
+
+def workflow_summary(expected, sha, runs):
+    """Describe each required workflow on this SHA; missing is never completed."""
+    groups = {workflow: [] for workflow in expected}
+    for run in runs:
+        if run.get("head_sha") == sha and run.get("workflow_id") in groups:
+            groups[run["workflow_id"]].append(run)
+    counts = dict(missing=0, queued=0, running=0, other=0, success=0, failure=0, neutral=0)
+    for items in groups.values():
+        if not items:
+            counts["missing"] += 1
+        elif all(r.get("status") == "completed" and r.get("conclusion") for r in items):
+            conclusions = {r["conclusion"] for r in items}
+            if conclusions - {"success", "neutral", "skipped"}:
+                counts["failure"] += 1
+            elif conclusions == {"success"}:
+                counts["success"] += 1
+            else:
+                counts["neutral"] += 1
+        elif any(r.get("status") == "in_progress" for r in items):
+            counts["running"] += 1
+        elif any(r.get("status") in {"queued", "requested", "pending", "waiting"} for r in items):
+            counts["queued"] += 1
+        else:
+            counts["other"] += 1
+    done = counts["success"] + counts["failure"] + counts["neutral"]
+    parts = [f"{sha[:8]}：Workflow 完成 {done}/{len(expected)}"]
+    for key, label in (("success", "成功"), ("failure", "非成功"), ("neutral", "略過／中立"),
+                       ("queued", "排隊／等待"), ("running", "執行中"),
+                       ("other", "尚未完成"), ("missing", "尚無執行紀錄")):
+        if counts[key]:
+            parts.append(f"{label} {counts[key]}")
+    if counts["missing"]:
+        parts.append("請確認分支與 Workflow 觸發條件（也可能尚未觸發）")
+    return "；".join(parts)

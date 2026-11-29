@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
 import webbrowser
-from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay, normalize_repo, parse_workflow_ids
+from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay, normalize_repo, parse_workflow_ids, workflow_summary
 from ledger import Ledger
 from notifications import notify
 from app_icon import tk_icon
@@ -38,6 +38,7 @@ class ProjectPanel:
         self.app = app
         self.id = config["id"]
         self.events = queue.Queue()
+        self.last_log = None
         self.cancel = None
         self.generation = 0
         self.ready = False
@@ -458,18 +459,22 @@ class ProjectPanel:
         interval, _ = monitor_options(cfg)
         gate = Gate(ids)
         failures = 0
+        consumed = None
         while not cancel.is_set():
             try:
                 sha, runs = github.snapshot(cfg["repo"], cfg["branch"])
                 failures = 0
-                selected = [r for r in runs if r.get("workflow_id") in ids]
-                done = sum(r.get("status") == "completed" for r in selected)
-                summary = f"{sha[:8]}：{done}/{len(selected)} 次 CI 完成；指定 {len(ids)} 個 Workflow"
+                summary = workflow_summary(ids, sha, runs)
                 ready = gate.observe(sha, runs)
                 key = gate.announced if ready else None
                 if ready and self.app.ledger.contains(cfg, key):
                     ready = False
+                    consumed = key
+                current = completed_key(ids, sha, runs)
+                if current is not None and current == consumed:
                     summary += "；此 CI 已續接，等待新的執行"
+                elif current is not None and not ready:
+                    summary += "；等待再次確認"
                 if ready:
                     rounds, failures, reason = self.app.ledger.budget(cfg)
                     if reason:
@@ -516,12 +521,14 @@ class ProjectPanel:
                 self.finish_continue(text)
                 continue
             self.status.set(text)
-            self.log.configure(state="normal")
-            self.log.insert("end", text + "\n")
-            if int(self.log.index("end-1c").split(".")[0]) > 200:
-                self.log.delete("1.0", "51.0")
-            self.log.see("end")
-            self.log.configure(state="disabled")
+            if text != self.last_log:
+                self.log.configure(state="normal")
+                self.log.insert("end", text + "\n")
+                if int(self.log.index("end-1c").split(".")[0]) > 200:
+                    self.log.delete("1.0", "51.0")
+                self.log.see("end")
+                self.log.configure(state="disabled")
+                self.last_log = text
             if kind == "ready":
                 try:
                     self.checkpoint("ready")
@@ -568,6 +575,7 @@ class ProjectPanel:
         self.ready = False
         self.ready_key = None
         self.active = None
+        self.last_log = None
         self.set_locked(False)
         self.next_button.set_enabled(False)
         self.status.set("已停止" if not error else "已停止；狀態保存失敗：" + error)

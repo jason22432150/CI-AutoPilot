@@ -1,4 +1,4 @@
-# v0.1.0 Alpha 驗收清單（尚未執行實機驗收）
+# v0.1.0 Alpha 驗收清單（macOS 部分實機驗收）
 
 ## 測試版定位
 
@@ -31,3 +31,9 @@ macOS 尚未 Developer ID notarization、Windows 尚未 Authenticode 簽章；�
 - [ ] macOS、Windows、Linux 各自記錄 OS、架構、Commit、測試項目及 PASS/FAIL。
 
 CI 的 mock/GUI/離線 smoke test 不替代上述真實帳號與實機測試。未通過不得宣稱正式穩定版。
+
+## macOS 實機驗收紀錄（2026-11-29，使用者截圖）
+
+- 已觀察：App 啟動、圖示與繁體中文、多專案分頁、GitHub HTTPS、取得分支與 Workflow ID、CI 2/2 完成、WinkTerm 指定開發分支的 CI 1/1 完成以及新 Commit 0/1 尚未完成的狀態變化。
+- 尚未證實：新按鈕停用樣式、通知只出現一次、實際 ChatGPT 貼上送出及 AI 狀態回填、重啟恢復、Agent 真實執行、其他平台實機。截圖沒有版本號，不將此紀錄當成最新 Commit 全項驗收。
+- 使用者的私人 ChatGPT 對話網址不記入公開 repository。
