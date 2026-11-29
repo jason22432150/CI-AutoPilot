@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 from desktop_lock import DesktopBusy
-from update_helper import prepare_helper, read_plan, run_helper
+from update_helper import prepare_helper, read_plan, run_helper, restart_verified
 
 class TestHelper(unittest.TestCase):
     def setUp(self):
@@ -88,3 +88,34 @@ class TestHelper(unittest.TestCase):
             self.assertEqual(run_helper(plan, 123), 1)
         install.assert_not_called()
         self.assertEqual(json.loads((plan.parent / "result.json").read_text())["status"], "timeout")
+
+    def test_restart_verified_result_requires_matching_identity(self):
+        helper, plan = self.prepare()
+        with patch("update_helper.installed_app", return_value=helper), patch(
+                "update_helper.current_target", return_value="windows-x64"), patch(
+                "update_helper.read_build_info", return_value=self.info), patch(
+                "update_helper.health_check") as health, patch("update_helper.spawn_app") as spawn:
+            result = plan.parent / "result.json"
+            for status, commit in (("failed", "b"*40), ("verified", "c"*40)):
+                result.write_text(json.dumps(dict(status=status, old_commit="a"*40, new_commit=commit)))
+                with self.assertRaises(ValueError):
+                    restart_verified(plan)
+            health.assert_not_called()
+            spawn.assert_not_called()
+            result.write_text(json.dumps(dict(status="verified", old_commit="a"*40, new_commit="b"*40)))
+            restart_verified(plan)
+            health.assert_called_once_with(self.live, "windows-x64", "b"*40)
+            spawn.assert_called_once_with(self.live / "CI-AutoPilot.exe", [], self.live.parent)
+
+    def test_restart_failed_health_never_launches(self):
+        helper, plan = self.prepare()
+        (plan.parent / "result.json").write_text(json.dumps(dict(
+            status="verified", old_commit="a"*40, new_commit="b"*40)))
+        with patch("update_helper.installed_app", return_value=helper), patch(
+                "update_helper.current_target", return_value="windows-x64"), patch(
+                "update_helper.read_build_info", return_value=self.info), patch(
+                "update_helper.health_check", side_effect=RuntimeError("failed")), patch(
+                "update_helper.spawn_app") as spawn:
+            with self.assertRaises(RuntimeError):
+                restart_verified(plan)
+            spawn.assert_not_called()

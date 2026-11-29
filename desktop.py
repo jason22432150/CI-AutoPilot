@@ -920,7 +920,7 @@ class App:
             return True
         if not messagebox.askyesno("確認退出並安裝",
                 "將儲存設定並關閉主程式，由獨立程序執行更新。"
-                "完成後請查看更新器結果，手動重新開啟 App。"
+                "完成後可選擇立即開啟新版或稍後手動開啟。"
                 "\n更新器目錄：" + str(plan.parent), parent=self.root):
             self.update_status.set("已取消安裝；更新器目錄：" + str(plan.parent))
             return True
@@ -1257,7 +1257,7 @@ def run_desktop(home=None):
 
 if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "--run-offline-update":
-        from update_helper import run_helper
+        from update_helper import run_helper, restart_verified
         try:
             pid = int(sys.argv[3])
         except ValueError:
@@ -1266,10 +1266,22 @@ if __name__ == "__main__":
         root = tk.Tk()
         root.withdraw()
         try:
-            messagebox.showinfo("CI-AutoPilot 更新結果",
-                ("更新及離線健康檢查完成；請手動開啟新版。" if code == 0 else
-                 "更新未確認成功；請檢查 result.json 與復原紀錄，不要直接重試。")
-                + "\n更新器目錄：" + str(Path(sys.argv[2]).parent), parent=root)
+            directory = "\n更新器目錄：" + str(Path(sys.argv[2]).parent)
+            if code == 0:
+                if messagebox.askyesno("CI-AutoPilot 更新完成",
+                        "更新及離線健康檢查完成。是否立即開啟新版？"
+                        "\n不會自動恢復監控；舊版備份請暫時保留。" + directory,
+                        parent=root):
+                    try:
+                        restart_verified(sys.argv[2])
+                    except Exception:
+                        messagebox.showwarning("新版啟動未確認",
+                            "無法重新驗證或啟動新版；請保留備份並手動檢查。"
+                            + directory, parent=root)
+            else:
+                messagebox.showwarning("CI-AutoPilot 更新未確認成功",
+                    "請檢查 result.json 與復原紀錄，不要直接重試。"
+                    + directory, parent=root)
         finally:
             root.destroy()
         sys.exit(code)

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from autopilot import GitHub, get_token
 from desktop_lock import DesktopBusy
-from update_install import install_candidate
+from update_install import install_candidate, health_check
 from update_prepare import copy_application, installed_app
 from update_stage import executable_path
 from update_swap import RecoveryRequired, real_directory
@@ -119,8 +119,8 @@ def wait_for_parent(pid, timeout=60):
             raise TimeoutError("Original process did not exit")
         time.sleep(0.25)
 
-def launch_helper(exe, plan):
-    """Start copied app without shell or credentials on the command line."""
+def spawn_app(exe, args, cwd):
+    """Launch a separate bundle with its own native runtime environment."""
     env = dict(os.environ)
     for key in tuple(env):
         if key.startswith("_PYI_"):
@@ -132,7 +132,8 @@ def launch_helper(exe, plan):
             env.pop("LD_LIBRARY_PATH", None)
         else:
             env["LD_LIBRARY_PATH"] = original
-    kwargs = dict(cwd=str(Path(plan).parent), env=env, stdin=subprocess.DEVNULL,
+    command = [str(exe), *args]
+    kwargs = dict(cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if os.name == "nt":
         # Frozen Windows sets a DLL search directory in the parent. Clear it
@@ -142,11 +143,40 @@ def launch_helper(exe, plan):
         if not kernel.SetDllDirectoryW(None):
             raise OSError("Cannot reset DLL search directory")
         try:
-            return subprocess.Popen([str(exe), "--run-offline-update", str(plan), str(os.getpid())], **kwargs)
+            return subprocess.Popen(command, **kwargs)
         finally:
             kernel.SetDllDirectoryW(str(sys._MEIPASS) if getattr(sys, "frozen", False) else None)
-    return subprocess.Popen([str(exe), "--run-offline-update", str(plan), str(os.getpid())],
-                            start_new_session=True, **kwargs)
+    return subprocess.Popen(command, start_new_session=True, **kwargs)
+
+def launch_helper(exe, plan):
+    """Start copied app without shell or credentials on the command line."""
+    return spawn_app(exe, ["--run-offline-update", str(plan), str(os.getpid())],
+                     Path(plan).parent)
+
+def successful_install(plan):
+    """Revalidate plan/result binding; never infer success from a file alone."""
+    helper = installed_app()
+    if helper is None:
+        raise ValueError("Missing independent updater")
+    root, data, live, _ = read_plan(plan, helper, read_build_info())
+    path = root / "result.json"
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 16384:
+        raise ValueError("Missing valid update result")
+    with path.open(encoding="utf-8") as handle:
+        result = json.load(handle)
+    if (not isinstance(result, dict) or result.get("status") != "verified"
+            or result.get("old_commit") != data["old_commit"]
+            or result.get("new_commit") != data["new_commit"]):
+        raise ValueError("Update result not verified")
+    return live, data
+
+def restart_verified(plan):
+    """Explicit user action after a successful update; no monitoring resume."""
+    live, data = successful_install(plan)
+    target = data["target"]
+    health_check(live, target, data["new_commit"])
+    exe = executable_path(live, target)
+    return spawn_app(exe, [], live.parent)
 
 def run_helper(plan, parent_pid=None):
     """Run only from an explicitly prepared copy; never retry an old plan."""
