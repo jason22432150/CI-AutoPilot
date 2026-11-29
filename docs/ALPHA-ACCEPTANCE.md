@@ -84,3 +84,18 @@ CI 的 mock/GUI/離線 smoke test 不替代上述真實帳號與實機測試。�
 ## 開發優先順序調整（2026-11-29）
 
 第三階段 Codex CLI / 本地 Agent 實機驗收依使用者指示暫緩，不列為目前 Web 里程碑的必要項目。既有程式碼保留。Web 全自動續接仍未實現；受支援介面的調查與驗收條件見 [WEB-FIRST.md](WEB-FIRST.md)。上述 Codex 驗收流程保留供未來使用。
+
+## macOS Icon 修正實機驗收（2026-11-29，使用者回報）
+
+- 測試版本：`ba6523d6a77fa9b955dbd84b15778ab17cddce73`；[一般 CI](https://github.com/jason22432150/CI-AutoPilot/actions/runs/46237866170) 3/3、[五平台打包](https://github.com/jason22432150/CI-AutoPilot/actions/runs/46237866213) 5/5。
+
+| 項目 | 結果 |
+|---|---|
+| 標題列顯示 ba6523d | PASS |
+| Finder 應用程式圖示正常 | PASS |
+| macOS Dock 圖示正常 | PASS |
+| Launchpad 或應用程式啟動器圖示正常 | PASS |
+| Menu Bar 功能正常 | PASS |
+| 原本專案設定保留 | PASS |
+
+本次六項全數通過，結束 Icon 異常修正；先前 ca1d309 兩階段 16 項與本次 6 項共 22 項使用者實機回報通過，不代表所有平台或所有功能均已驗收。未能確定原始異常的根因，但新封裝實際顯示正常。Web 全自動續接仍依 WEB-FIRST.md 的支援介面條件辦理；本地 Agent 暫緩。
