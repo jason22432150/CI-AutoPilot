@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - build_package.py
+      - desktop.py
+      - test_desktop_gui.py
       - requirements-build.txt
       - .github/workflows/packages.yml
     tags: ['v*']

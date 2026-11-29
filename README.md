@@ -53,3 +53,7 @@
 每個專案的「續接紀錄」可查詢最近 200 筆已領取 CI 事件，顯示 UTC 領取時間、Commit SHA、Run ID、Attempt 和結果。不是完整 GitHub Actions 歷史，也不代表 AI 已送出訊息。紀錄只從本機 SQLite 讀取。
 
 版本 tag（v*）觸發五平台打包；全部成功後驗證五份封裝及五份 SHA-256 校驗檔，再建立 GitHub draft prerelease。發布前須確認產物及實機驗收；普通 main push 不會自動建立 Release。尚無正式簽章，網頁模式仍為人工確認續接。
+
+### GUI integration tests
+
+一般 CI 新增真實 Tk 視窗測試：Linux 使用 Xvfb，macOS / Windows 使用 runner 桌面工作階段。驗證多專案視窗、總覽、CI 就緒、續接收據、停止標記、過期事件隔離及未確認回覆的恢復防護；使用暫存設定與 SQLite，模擬瀏覽器及背景 worker，不接觸真實帳號、GitHub 或 ChatGPT。一般 unittest 預設略過需圖形工作階段的測試；CI 明確設定 CI_AUTOPILOT_GUI_TEST=1 執行。已領取事件且尚未確認 AI 回覆時，直接開始監控會被阻擋；確認 WAIT_CI 後才恢復，或使用者明確停止任務。

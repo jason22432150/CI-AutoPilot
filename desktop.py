@@ -85,8 +85,8 @@ class ProjectPanel:
             row=6, column=0, columnspan=2, sticky="w", pady=(16, 4))
         self.marker = ttk.Entry(frame)
         self.marker.grid(row=7, column=0, columnspan=2, sticky="ew")
-        ttk.Button(frame, text="確認 AI 狀態", command=self.apply_marker).grid(
-            row=8, column=0, sticky="w", pady=8)
+        self.marker_button = ttk.Button(frame, text="確認 AI 狀態", command=self.apply_marker)
+        self.marker_button.grid(row=8, column=0, sticky="w", pady=8)
         self.log = tk.Text(frame, height=5, state="disabled")
         self.log.grid(row=9, column=0, columnspan=2, sticky="nsew")
         frame.rowconfigure(9, weight=1)
@@ -243,7 +243,7 @@ class ProjectPanel:
         except Exception as exc:
             messagebox.showerror("重設失敗", str(exc))
 
-    def start(self):
+    def start(self, confirmed_response=False):
         cfg = self.config()
         try:
             ids = frozenset(int(i.strip()) for i in cfg["ids"].split(","))
@@ -254,9 +254,13 @@ class ProjectPanel:
                 raise ValueError("其他執行中的專案已使用相同 Repository/Branch 或對話")
             limits(cfg)
             monitor_options(cfg)
+            if (not confirmed_response and
+                    self.app.ledger.load_checkpoint(cfg) == "awaiting_response"):
+                self.status.set("尚未確認上次 AI 回覆；請先輸入狀態標記，或明確停止任務")
+                return
             rounds, failures, reason = self.app.ledger.budget(cfg)
             if reason:
-                self.stop()
+                self.stop(phase="paused")
                 self.status.set(reason + "；請檢查任務後重設計數或調整上限")
                 return
             self.app.save()
@@ -457,18 +461,20 @@ class ProjectPanel:
             else:
                 self.alert("任務已完成", "已停止監控")
         elif action == "monitor":
-            self.start()
+            self.start(confirmed_response=True)
         else:
             self.stop()
             self.status.set("AI 表示可直接續接；若無新 CI，請在指定對話手動繼續。若有新 CI，請開始監控。")
 
 class App:
-    def __init__(self, root):
+    def __init__(self, root, config_path=None, ledger_path=None):
         self.root = root
+        self.config_path = Path(config_path) if config_path is not None else CONFIG
         root.title("CI-AutoPilot")
         root.geometry("800x580")
         self.panels = []
-        self.ledger = Ledger(Path.home() / ".ci-autopilot-receipts.sqlite3")
+        self.ledger = Ledger(ledger_path if ledger_path is not None else
+                             Path.home() / ".ci-autopilot-receipts.sqlite3")
         toolbar = ttk.Frame(root, padding=8)
         toolbar.pack(fill="x")
         ttk.Button(toolbar, text="新增專案", command=self.add).pack(side="left")
@@ -484,7 +490,7 @@ class App:
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=8, pady=8)
         try:
-            configs = load_projects(CONFIG)
+            configs = load_projects(self.config_path)
         except (OSError, ValueError) as exc:
             messagebox.showerror("設定讀取失敗", f"{exc}\n原設定檔未修改；請修正後重新開啟。")
             root.destroy()
@@ -561,7 +567,7 @@ class App:
         self.save_ui()
 
     def save(self):
-        save_projects(CONFIG, [p.config() for p in self.panels])
+        save_projects(self.config_path, [p.config() for p in self.panels])
         for p in self.panels:
             self.refresh_tab(p)
 
