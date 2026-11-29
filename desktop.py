@@ -1168,6 +1168,12 @@ def run_desktop(home=None):
     return 0
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--run-offline-update":
+        from update_helper import run_helper
+        sys.exit(run_helper(sys.argv[2]))
+    if len(sys.argv) == 3 and sys.argv[1] == "--updater-self-test":
+        import update_helper
+        sys.exit(verify_build(sys.argv[2]))
     if len(sys.argv) == 3 and sys.argv[1] == "--verify-build":
         sys.exit(verify_build(sys.argv[2]))
     if sys.argv[1:] == ["--self-test"]:

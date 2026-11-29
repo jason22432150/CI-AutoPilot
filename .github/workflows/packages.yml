@@ -29,6 +29,7 @@ on:
       - desktop_lock.py
       - update_install.py
       - macos_package.py
+      - update_helper.py
       - .github/workflows/packages.yml
     tags: ['v*']
 permissions:

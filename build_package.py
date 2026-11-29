@@ -13,6 +13,7 @@ from app_icon import write_assets
 from version_info import write_build_info
 from update_stage import stage_package, executable_path
 from macos_package import stage_verified_macos, verify_native_bundle
+from update_prepare import copy_application
 
 ROOT = Path(__file__).resolve().parent
 
@@ -57,6 +58,13 @@ def build(expected):
     expected_commit = json.loads(metadata.read_text(encoding="utf-8"))["commit"]
     if expected_commit:
         subprocess.run([str(executable), "--verify-build", expected_commit], check=True, timeout=60)
+        # Verify the independent updater mode from a complete copied app,
+        # not from the running installation. No live install in CI here.
+        with tempfile.TemporaryDirectory(prefix="ci-autopilot-helper-smoke-") as temp:
+            copied = Path(temp) / directory.name
+            copy_application(directory, copied, actual)
+            subprocess.run([str(executable_path(copied, actual)), "--updater-self-test",
+                            expected_commit], check=True, timeout=60)
     subprocess.run([str(executable), "--tls-self-test"], check=True, timeout=45)
     if sys.platform == "darwin":
         import plistlib

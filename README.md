@@ -161,3 +161,7 @@ macOS 兩種架構的打包流程在既有安全解壓測試通過後，對本�
 ### macOS 離線安裝核心整合（尚無公開安裝器）
 
 離線安裝核心現在接受五個原生平台。macOS 只在重新查詢 GitHub 候選並完成外層及內層 SHA-256 後，對私有封裝執行 bounded reference extraction 與 native ditto extraction；兩份樹的資料分支、連結及執行位元必須一致，原生還原的 App 必須通過 strict codesign 驗證。CI 以實際自產封裝走相同 native staging 路徑。切換前後健康檢查均包含簽章完整性驗證，失敗沿用既有復原 journal。保留 quarantine、不重新簽章、不繞過 Gatekeeper；沒有 Developer ID 或公證證明，無法保證實機可直接啟動。此核心仍只供內部測試，未提供使用者安裝命令、獨立安裝器或 GUI 操作；先前「macOS 停用」的說明僅適用先前版本，GUI 自動安裝仍停用。
+
+### 獨立更新器執行入口（內部 Alpha）
+
+update_helper.py 會將目前完整 App 複製到獨立的 CI-AutoPilot-updater-* 目錄，建立不含 Token 的 plan.json；原 App 不修改。內部 --run-offline-update 僅允許 frozen 的獨立複本，核對計畫位置、平台、複本內嵌舊 Commit、安裝目錄及新 Commit，且每個計畫只能執行一次（started 保留，崩潰後不重播）。核心持有 desktop lifetime lock，重新取得 GitHub 授權及 CI/Artifact 資料，再進行更新交易。result.json 只記錄結果、Commit 及必要復原位置，不保存原始例外或 Token。五平台打包使用完整複製 App 的 --updater-self-test 驗證獨立執行環境與 Commit；單元測試模擬更新成功、忙碌、失敗、重播與錯誤計畫。尚未提供 GUI 啟動或自動關閉／重啟、未驗證真實安裝交易；計畫中斷或結果寫入失敗需人工檢查 journal。舊版及不遵守鎖協定的程序仍須先退出。不提供一般使用者自行執行內部安裝命令。
