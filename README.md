@@ -71,3 +71,7 @@
 agent_loop.py 串接指定 GitHub branch HEAD、Workflow ID 與 Codex Session UUID。首次啟動等待當前 CI 完成，連續兩次一致且再次驗證才執行一輪。CONTINUE 可繼續，WAIT_CI 必須看到相對前一輪開始時新增的 SHA 或 Run ID/Attempt 且完成；終止/未知狀態停止。預設最多 10 輪、每次等待 CI 最多 1800 秒，輪數保存在 ~/.ci-autopilot-agent.sqlite3；同一 Session 的綁定不可偷偷改變。執行前驗證本機 Git repository root、branch 和 origin，預設 read-only sandbox。明確 --execute 才執行；未指定不查詢 GitHub、不呼叫 AI。SQLite 原子保留執行權，若程序崩潰後仍為 running，拒絕重播；需要人工檢查，尚無重設工具。等待逾時可以再次啟動；終止狀態不可自動重啟。Ctrl-C 停止控制器，但無法保證外部工具或所有子程序停止。尚未接 GUI、未打包 CLI、未真實 Codex 驗收；CI 模擬 AI/GitHub。這不會自動操作既有 ChatGPT 網頁對話。
 
 預覽：`python agent_loop.py --repo OWNER/REPO --branch main --ids 123 --workspace /path/to/repo --session SESSION_UUID`。此指令不執行任何任務；確認參數後加 --execute 才開始監控及執行 Codex。僅在明確允許修改工作區時加 --workspace-write。請先確認 Codex 本身的工具、授權、sandbox 與成本。
+
+### Agent 停止及連敗保護
+
+Agent CLI 預設最多連續 5 次非成功 CI 續接（--max-failures 可設 1–100），達上限後阻止下一輪；成功/neutral/skipped 組合重設計數，CONTINUE 無新 CI 時不累計。計數與 Session 保留權在同一 SQLite 交易寫入，舊 Session 從零開始累計。CI 二次確認後若重新驗證不一致，停止而非無限重試。新增可取消的子程序執行：POSIX 使用獨立 process group，Windows 嘗試 taskkill /T /F 並直接終止子程序；逾時或 Ctrl-C 也執行清理。無法保證已脫離 process group、遠端服務或外部工具停止；取消後應檢查工作區，不自動重播。GUI 尚未連接取消事件。測試使用本機 Python 子程序，並非真實 Codex 驗收。

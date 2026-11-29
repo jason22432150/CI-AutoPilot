@@ -35,7 +35,7 @@ class TestCodexAdapter(unittest.TestCase):
             self.assertIn("繼續", kwargs["input"])
             Path(args[args.index("--output-last-message") + 1]).write_text(response, encoding="utf-8")
             return subprocess.CompletedProcess(args, returncode)
-        with patch.dict(os.environ, {"GH_TOKEN": "test-secret"}), patch("codex_adapter.subprocess.run", side_effect=fake):
+        with patch.dict(os.environ, {"GH_TOKEN": "test-secret"}), patch("codex_adapter.run_cancellable", side_effect=fake):
             return run_turn(self.workspace, SESSION, "繼續", executable=self.executable)
 
     def test_final_status_only(self):
@@ -45,6 +45,6 @@ class TestCodexAdapter(unittest.TestCase):
         self.assertEqual(self.invoke("[AUTO:COMPLETED]").status, "COMPLETED")
 
     def test_timeout_fails_closed(self):
-        with patch("codex_adapter.subprocess.run", side_effect=subprocess.TimeoutExpired("codex", 30)):
+        with patch("codex_adapter.run_cancellable", side_effect=subprocess.TimeoutExpired("codex", 30)):
             self.assertEqual(run_turn(self.workspace, SESSION, "繼續",
                 executable=self.executable, timeout=30).status, "HUMAN_REQUIRED")

@@ -64,3 +64,25 @@ class TestLoop(unittest.TestCase):
         self.state.finish(1, "continue")
         self.assertEqual(loop(self.state, snapshot, self.ids,
                               lambda: self.fail("must not run"), self.cancel, max_turns=1), "HUMAN_REQUIRED")
+
+    def test_failure_count_persists_and_blocks(self):
+        self.assertTrue(self.state.reserve("waiting", 0, ["sha", []], 10,
+                                           ci_failed=True, max_failures=2))
+        self.state.finish(1, "waiting")
+        self.assertTrue(self.state.reserve("waiting", 1, ["sha2", []], 10,
+                                           ci_failed=True, max_failures=2))
+        self.state.finish(2, "continue")
+        reopened = State(self.path, "session", {"repo":"a/b"})
+        self.assertEqual(reopened.failures(), 2)
+        self.assertEqual(loop(reopened, snapshot, self.ids,
+                              lambda: self.fail("must not run"), self.cancel,
+                              max_failures=2), "HUMAN_REQUIRED")
+
+    def test_success_resets_and_continue_does_not_increment(self):
+        self.assertTrue(self.state.reserve("waiting", 0, ["sha", []], 10, ci_failed=True))
+        self.state.finish(1, "continue")
+        self.assertTrue(self.state.reserve("continue", 1, ["sha", []], 10))
+        self.assertEqual(self.state.failures(), 1)
+        self.state.finish(2, "waiting")
+        self.assertTrue(self.state.reserve("waiting", 2, ["new", []], 10, ci_failed=False))
+        self.assertEqual(self.state.failures(), 0)

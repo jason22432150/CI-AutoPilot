@@ -50,6 +50,8 @@ class State:
             db.execute("""CREATE TABLE IF NOT EXISTS agent_sessions(
                 session TEXT PRIMARY KEY, binding TEXT NOT NULL, phase TEXT NOT NULL,
                 turns INTEGER NOT NULL, baseline TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS agent_failure_counts(
+                session TEXT PRIMARY KEY, failures INTEGER NOT NULL)""")
             db.execute("INSERT OR IGNORE INTO agent_sessions VALUES (?,?,?,?,?)",
                        (self.session, self.binding, "waiting", 0, "null"))
             if self.read(db)[0] != self.binding:
@@ -67,12 +69,32 @@ class State:
             _, phase, turns, baseline = self.read(db)
             return phase, turns, json.loads(baseline)
 
-    def reserve(self, expected_phase, expected_turns, baseline, limit):
+    def failures(self):
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT failures FROM agent_failure_counts WHERE session=?",
+                             (self.session,)).fetchone()
+            return row[0] if row else 0
+
+    def reserve(self, expected_phase, expected_turns, baseline, limit,
+                ci_failed=None, max_failures=5):
         with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT failures FROM agent_failure_counts WHERE session=?",
+                             (self.session,)).fetchone()
+            failures = row[0] if row else 0
+            if failures >= max_failures:
+                return False
             result = db.execute("""UPDATE agent_sessions SET phase='running', turns=turns+1, baseline=?
                 WHERE session=? AND phase=? AND turns=? AND turns<?""",
                 (json.dumps(baseline), self.session, expected_phase, expected_turns, limit))
-            return result.rowcount == 1
+            if result.rowcount != 1:
+                return False
+            if ci_failed is not None:
+                failures = failures + 1 if ci_failed else 0
+                db.execute("""INSERT INTO agent_failure_counts VALUES (?,?)
+                    ON CONFLICT(session) DO UPDATE SET failures=excluded.failures""",
+                    (self.session, failures))
+            return True
 
     def finish(self, turns, phase):
         if phase not in STOP | {"waiting", "continue"}:
@@ -113,16 +135,19 @@ def wait_ready(snapshot, ids, baseline, cancel, interval, max_wait, clock=time.m
     return None
 
 def loop(state, snapshot, ids, agent, cancel, *, max_turns=10, interval=30,
-         max_wait=1800, report=print):
+         max_wait=1800, max_failures=5, report=print):
     """Run until a terminal marker, bounded wait/turn count, or cancellation."""
     if not 1 <= max_turns <= 100 or not 15 <= interval <= 300 or not 60 <= max_wait <= 86400:
         raise ValueError("Invalid loop limits")
+    if not 1 <= max_failures <= 100:
+        raise ValueError("Invalid failure limit")
     while not cancel.is_set():
         phase, turns, baseline = state.current()
         if phase in STOP:
             return phase
-        if phase not in {"waiting", "continue"} or turns >= max_turns:
+        if phase not in {"waiting", "continue"} or turns >= max_turns or state.failures() >= max_failures:
             return "HUMAN_REQUIRED"
+        ci_failed = None
         if phase == "waiting":
             result = wait_ready(snapshot, ids, baseline, cancel, interval, max_wait)
             if result is None:
@@ -131,15 +156,20 @@ def loop(state, snapshot, ids, agent, cancel, *, max_turns=10, interval=30,
             # Revalidate after readiness and immediately before reservation.
             sha, runs = snapshot()
             if completed_key(ids, sha, runs) != key:
-                continue
+                return "HUMAN_REQUIRED"
+            ci_failed = any(row[2] not in {"success", "neutral", "skipped"} for row in key[1])
             before = fingerprint(sha, runs, ids)
         else:
             sha, runs = snapshot()
             before = fingerprint(sha, runs, ids)
-        if cancel.is_set() or not state.reserve(phase, turns, before, max_turns):
+        if cancel.is_set() or not state.reserve(phase, turns, before, max_turns,
+                                                ci_failed=ci_failed, max_failures=max_failures):
             return "HUMAN_REQUIRED"
         # A crash here deliberately leaves a running reservation; do not replay.
         try:
+            if cancel.is_set():
+                state.finish(turns + 1, "HUMAN_REQUIRED")
+                return "HUMAN_REQUIRED"
             result = agent()
             status = result.status
             next_phase = {"WAIT_CI": "waiting", "CONTINUE": "continue"}.get(status, status)
@@ -165,6 +195,7 @@ def main():
     parser.add_argument("--session", required=True)
     parser.add_argument("--message", default="繼續下一步")
     parser.add_argument("--max-turns", type=int, default=10)
+    parser.add_argument("--max-failures", type=int, default=5)
     parser.add_argument("--interval", type=int, default=30)
     parser.add_argument("--max-wait", type=int, default=1800)
     parser.add_argument("--workspace-write", action="store_true")
@@ -184,13 +215,14 @@ def main():
         state = State(Path.home() / ".ci-autopilot-agent.sqlite3", args.session,
                       dict(repo=args.repo.lower(), branch=args.branch, ids=sorted(ids),
                            workspace=str(workspace), write=args.workspace_write, message=args.message))
+        cancel = threading.Event()
         def agent():
             validate_binding(args.repo, args.branch, ids, workspace, args.session)
             return run_turn(workspace, args.session, args.message,
-                            workspace_write=args.workspace_write)
+                            workspace_write=args.workspace_write, cancel=cancel)
         status = loop(state, lambda: github.snapshot(args.repo, args.branch), ids, agent,
-                      threading.Event(), max_turns=args.max_turns, interval=args.interval,
-                      max_wait=args.max_wait)
+                      cancel, max_turns=args.max_turns, interval=args.interval,
+                      max_wait=args.max_wait, max_failures=args.max_failures)
     except (Exception, KeyboardInterrupt):
         status = "HUMAN_REQUIRED"
         print("Stopped; verify repository, credentials, session, and local state before resuming.")

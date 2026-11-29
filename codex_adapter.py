@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 from dataclasses import dataclass
 from autopilot import parse_status
+from agent_process import run_cancellable, TurnCancelled
 
 MARKER_INSTRUCTION = """
 Continue the existing task in this workspace. Respect the existing task scope and
@@ -36,7 +37,7 @@ def command(executable, session, output, workspace_write=False):
             "--output-last-message", str(output), "resume", session, "-"]
 
 def run_turn(workspace, session, prompt, *, workspace_write=False, timeout=600,
-             executable=None):
+             executable=None, cancel=None):
     workspace = Path(workspace).resolve(strict=True)
     if not workspace.is_dir() or not (workspace / ".git").exists():
         raise ValueError("工作目錄必須為明確指定的本機 Git 工作區")
@@ -55,12 +56,11 @@ def run_turn(workspace, session, prompt, *, workspace_write=False, timeout=600,
         env = {k: v for k, v in os.environ.items()
                if k.upper() not in {"GH_TOKEN", "GITHUB_TOKEN"}}
         try:
-            result = subprocess.run(args, cwd=workspace, env=env,
-                                    input=prompt.strip() + "\n" + MARKER_INSTRUCTION,
-                                    encoding="utf-8", stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, timeout=timeout, check=False,
-                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                                    if os.name == "nt" else 0)
+            result = run_cancellable(args, cwd=workspace, env=env,
+                                     input=prompt.strip() + "\n" + MARKER_INSTRUCTION,
+                                     timeout=timeout, cancel=cancel)
+        except TurnCancelled:
+            return TurnResult("HUMAN_REQUIRED", "已要求停止 Codex；請確認工作區及外部工具狀態")
         except subprocess.TimeoutExpired:
             return TurnResult("HUMAN_REQUIRED", "Codex 執行逾時；請確認工作區及工作階段後再操作")
         except OSError:
