@@ -21,6 +21,7 @@ on:
       - requirements.txt
       - github_tls.py
       - version_info.py
+      - artifact_verify.py
       - .github/workflows/packages.yml
     tags: ['v*']
 permissions:

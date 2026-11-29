@@ -12,7 +12,8 @@ from ledger import Ledger
 from notifications import notify
 from app_icon import tk_icon
 from github_tls import bundled_context, tls_self_test
-from version_info import read_build_info, build_label, check_update
+from version_info import read_build_info, build_label, check_update_candidate
+from artifact_verify import can_verify, verify_artifact
 from tray_bridge import TrayBridge, supported as tray_supported
 from agent_loop import State, validate_binding, loop
 from agent_lock import agent_lock, lock_directory, AgentBusy
@@ -729,6 +730,7 @@ class App:
         self.update_events = queue.Queue()
         self.update_pending = False
         self.update_url = None
+        self.update_candidate = None
         root.title("CI-AutoPilot · " + build_label(self.build_info))
         # Some native themes (notably Aqua) do not honor custom colors.
         # The explicit disabled label remains visible in those themes.
@@ -765,6 +767,8 @@ class App:
         self.update_button.pack(side="right", padx=4)
         self.download_button = ActionButton(version_bar, text="開啟下載頁", command=self.open_update, state="disabled")
         self.download_button.pack(side="right")
+        self.verify_button = ActionButton(version_bar, text="驗證下載檔", command=self.start_verify_download, state="disabled")
+        self.verify_button.pack(side="right", padx=4)
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=8, pady=8)
         try:
@@ -783,13 +787,15 @@ class App:
             return
         self.update_pending = True
         self.update_url = None
+        self.update_candidate = None
+        self.verify_button.set_enabled(False)
         self.download_button.set_enabled(False)
         self.update_button.set_enabled(False)
         self.update_status.set("檢查 Alpha 建置及 CI…")
         info = dict(self.build_info)
         def worker():
             try:
-                result = check_update(GitHub(get_token()), info)
+                result = check_update_candidate(GitHub(get_token()), info)
             except Exception:
                 result = ("更新查詢失敗；請確認 GitHub 授權、網路及 API 限額", None)
             self.update_events.put(result)
@@ -797,18 +803,44 @@ class App:
 
     def drain_update(self):
         try:
-            message, url = self.update_events.get_nowait()
+            message, candidate = self.update_events.get_nowait()
         except queue.Empty:
             return
         self.update_pending = False
-        self.update_url = url
+        self.update_candidate = candidate
+        self.update_url = candidate["url"] if candidate else None
         self.update_status.set(message)
         self.update_button.set_enabled(True)
-        self.download_button.set_enabled(url is not None)
+        self.download_button.set_enabled(candidate is not None)
+        self.verify_button.set_enabled(can_verify(candidate))
 
     def open_update(self):
         if self.update_url:
             webbrowser.open(self.update_url)
+
+    def start_verify_download(self):
+        if self.update_pending or not can_verify(self.update_candidate):
+            return
+        path = filedialog.askopenfilename(parent=self.root, title="選擇原始 GitHub Artifact ZIP",
+                                          filetypes=[("ZIP", "*.zip")])
+        if not path:
+            return
+        candidate = dict(self.update_candidate)
+        self.update_pending = True
+        self.update_button.set_enabled(False)
+        self.download_button.set_enabled(False)
+        self.verify_button.set_enabled(False)
+        self.update_status.set("正在驗證外層 Artifact 與內層封裝…")
+        def worker():
+            try:
+                verify_artifact(path, candidate)
+                message = "SHA-256 雙層驗證通過：" + candidate["commit"][:8] + "；請自行解壓、停止監控後安裝"
+            except ValueError as exc:
+                message = "驗證失敗：" + str(exc)
+            except Exception:
+                message = "無法驗證 ZIP；請重新下載原始 Artifact"
+            self.update_events.put((message, candidate))
+        threading.Thread(target=worker, daemon=True).start()
 
     def add(self, config=None):
         panel = ProjectPanel(self, config or new_project())

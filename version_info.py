@@ -72,8 +72,8 @@ def successful_run(github, workflow, sha):
         return None
     return run["id"]
 
-def check_update(github, info):
-    """Return (message, trusted artifact page URL or None). No installation."""
+def check_update_candidate(github, info):
+    """Return (message, trusted artifact metadata or None). No installation."""
     target, installed = info["target"], info.get("commit")
     if target not in TARGETS:
         return "目前平台沒有對應的 Alpha 封裝", None
@@ -103,4 +103,10 @@ def check_update(github, info):
         return "main 在查詢期間更新，請重新檢查", None
     url = f"https://github.com/{REPO}/actions/runs/{package}/artifacts/{matches[0]['id']}"
     prefix = "有較新的 Alpha 建置" if installed else "可用 Alpha 建置（本機 Commit 未知）"
-    return prefix + "：" + head[:8] + "；一般 CI 及打包成功，尚非正式 Release", url
+    candidate = dict(url=url, commit=head, target=target, artifact_id=matches[0]["id"],
+                     digest=matches[0].get("digest"), size=matches[0]["size_in_bytes"])
+    return prefix + "：" + head[:8] + "；一般 CI 及打包成功，尚非正式 Release", candidate
+
+def check_update(github, info):
+    message, candidate = check_update_candidate(github, info)
+    return message, candidate["url"] if candidate else None

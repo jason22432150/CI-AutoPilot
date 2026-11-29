@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
-from version_info import check_update, write_build_info, build_label, PREFIX, VERSION
+from version_info import check_update, check_update_candidate, write_build_info, build_label, PREFIX, VERSION
 
 OLD = "a" * 40
 NEW = "b" * 40
@@ -75,3 +75,13 @@ class TestVersionInfo(unittest.TestCase):
         message, url = check_update(gh, {**self.info, "commit": None})
         self.assertIn("未知", message)
         self.assertIsNotNone(url)
+
+    def test_candidate_carries_api_digest(self):
+        asset = artifact()
+        asset["artifacts"][0]["digest"] = "sha256:" + "c"*64
+        gh = client(head(), {"status": "ahead"}, {"workflow_runs": [response_run(10)]},
+                    {"workflow_runs": [response_run(20)]}, asset, head())
+        _, candidate = check_update_candidate(gh, self.info)
+        self.assertEqual(candidate["digest"], "sha256:" + "c"*64)
+        self.assertEqual(candidate["commit"], NEW)
+        self.assertEqual(candidate["size"], 100)

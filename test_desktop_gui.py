@@ -232,11 +232,34 @@ class TestDesktopGUI(unittest.TestCase):
         self.assertTrue(self.app.update_button.instate(["disabled"]))
         self.assertTrue(self.app.download_button.instate(["disabled"]))
         url = "https://github.com/jason22432150/CI-AutoPilot/actions/runs/20/artifacts/45"
-        self.app.update_events.put(("可用 Alpha 建置", url))
+        candidate = dict(url=url, commit="b"*40, target="macos-arm64",
+                         digest="sha256:"+"c"*64, size=100)
+        self.app.update_events.put(("可用 Alpha 建置", candidate))
         self.app.drain_update()
         self.assertFalse(self.app.update_button.instate(["disabled"]))
         self.assertFalse(self.app.download_button.instate(["disabled"]))
         with patch("desktop.webbrowser.open") as browser:
             self.app.open_update()
             browser.assert_called_once_with(url)
+        self.assertFalse(self.errors)
+
+    def test_verify_download_button_and_cancel(self):
+        candidate = dict(url="https://github.com/jason22432150/CI-AutoPilot/actions/runs/20/artifacts/45",
+                         commit="b"*40, target="macos-arm64", digest="sha256:"+"c"*64, size=100)
+        self.assertTrue(self.app.verify_button.instate(["disabled"]))
+        self.app.update_events.put(("可用建置", candidate))
+        self.app.drain_update()
+        self.assertFalse(self.app.verify_button.instate(["disabled"]))
+        with patch("desktop.filedialog.askopenfilename", return_value=""), patch("desktop.threading.Thread") as thread:
+            self.app.start_verify_download()
+            thread.assert_not_called()
+        self.assertFalse(self.app.update_pending)
+        with patch("desktop.filedialog.askopenfilename", return_value="artifact.zip"), patch("desktop.threading.Thread") as thread:
+            self.app.start_verify_download()
+            thread.assert_called_once()
+        self.assertTrue(self.app.verify_button.instate(["disabled"]))
+        self.assertTrue(self.app.update_button.instate(["disabled"]))
+        self.app.update_events.put(("驗證通過", candidate))
+        self.app.drain_update()
+        self.assertFalse(self.app.verify_button.instate(["disabled"]))
         self.assertFalse(self.errors)
