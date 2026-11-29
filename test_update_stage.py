@@ -19,6 +19,9 @@ class TestStage(unittest.TestCase):
         with zipfile.ZipFile(self.package, "w") as archive:
             for name, data, mode in entries:
                 item = zipfile.ZipInfo(name)
+                # Preserve deliberately malformed names on every host: the
+                # constructor normalizes Windows separators and truncates NUL.
+                item.filename = name
                 item.create_system = 3
                 item.external_attr = mode << 16
                 archive.writestr(item, data)
@@ -27,9 +30,10 @@ class TestStage(unittest.TestCase):
         self.zip([("CI-AutoPilot/CI-AutoPilot.exe", b"binary", stat.S_IFREG | 0o755), *extra])
 
     def assert_rejected(self, target="windows-x64"):
+        before = set(self.root.glob(".ci-autopilot-extract-*"))
         with self.assertRaises((ValueError, OSError, RuntimeError)):
             stage_package(self.package, self.root, target)
-        self.assertEqual(list(self.root.glob(".ci-autopilot-extract-*")), [])
+        self.assertEqual(set(self.root.glob(".ci-autopilot-extract-*")), before)
 
     def test_windows_stage(self):
         self.windows()
@@ -82,3 +86,13 @@ class TestStage(unittest.TestCase):
             info.type = tarfile.FIFOTYPE
             archive.addfile(info)
         self.assert_rejected("linux-x64")
+
+    def test_reject_original_zip_name_even_if_python_normalizes_it(self):
+        for name in ("CI-AutoPilot/a\\b", "CI-AutoPilot/a\x00b"):
+            with self.subTest(name=name):
+                self.windows([(name, b"bad", stat.S_IFREG | 0o644)])
+                with zipfile.ZipFile(self.package) as archive:
+                    self.assertEqual(archive.infolist()[-1].orig_filename, name)
+                with self.assertRaisesRegex(ValueError, "Invalid archive path"):
+                    stage_package(self.package, self.root, "windows-x64")
+                self.assertEqual(list(self.root.glob(".ci-autopilot-extract-*")), [])

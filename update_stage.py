@@ -69,7 +69,11 @@ def members_zip(archive, target):
         raise ValueError("Too many archive members")
     total = 0
     for item in infos:
-        path = clean_path(item.filename)
+        # ZipInfo normalizes backslashes on Windows and truncates NULs.
+        # Reject the original central-directory name before interpreting it.
+        path = clean_path(item.orig_filename)
+        if item.filename != item.orig_filename:
+            raise ValueError("ZIP filename was normalized")
         mode = item.external_attr >> 16
         filetype = stat.S_IFMT(mode)
         if item.flag_bits & 1 or item.file_size > MAX_FILE:
