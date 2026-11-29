@@ -25,6 +25,7 @@ on:
       - artifact_download.py
       - update_prepare.py
       - update_swap.py
+      - update_stage.py
       - .github/workflows/packages.yml
     tags: ['v*']
 permissions:

@@ -7,9 +7,11 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 from app_icon import write_assets
 from version_info import write_build_info
+from update_stage import stage_package, executable_path
 
 ROOT = Path(__file__).resolve().parent
 
@@ -75,6 +77,12 @@ def build(expected):
         archive = stem.with_suffix(".tar.gz")
         with tarfile.open(archive, "w:gz") as handle:
             handle.add(directory, arcname=directory.name)
+    # Test the actual distributed package, not only PyInstaller's dist tree.
+    with tempfile.TemporaryDirectory(prefix="ci-autopilot-stage-smoke-") as temp:
+        staged = stage_package(archive, temp, actual)
+        staged_exe = executable_path(staged, actual)
+        command = [str(staged_exe), "--verify-build", expected_commit] if expected_commit else [str(staged_exe), "--self-test"]
+        subprocess.run(command, check=True, timeout=60)
     with archive.open("rb") as handle:
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
     archive.with_name(archive.name + ".sha256").write_text(

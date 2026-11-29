@@ -141,3 +141,7 @@ App 標題顯示 0.1.0-alpha、建置 Commit（CI checkout SHA）及平台。CI 
 ### 更新替換核心（內部測試，未接 GUI）
 
 update_swap.py 提供離線替換的內部 primitive：只接受標準 App 名稱及同一檔案系統的獨立 sibling staging 目錄，保留 previous 舊版、寫入狀態紀錄，先檢查 staged tree 再進行兩次 rename；新版驗證失敗時移至 failed 並嘗試恢復舊版，不刪除舊 App。若 OS 拒絕回復，保留可存取的樹及 journal，回報 RecoveryRequired。兩次 rename 各自為檔案系統操作，不是整體原子交易；斷電或強制終止可能需人工復原。此模組尚未整合解壓驗證及 App lifetime process exclusion，不能由執行中的 App 呼叫，也沒有公開安裝指令或 GUI 入口。呼叫者必須先建立可信、正確解壓的 staging tree 並持有排他執行保護。CI 以暫存目錄注入失敗驗證回復邏輯；五平台封裝另外執行 --verify-build <CI SHA>，比對內嵌 Commit 後執行離線 smoke test，不啟動 GUI、不觸碰使用者設定。這不等於完成自動安裝或實機復原。
+
+### 安全解壓核心（內部 CI 驗證）
+
+update_stage.py 僅將已信任的內層 ZIP/TAR.GZ 封裝展開至獨立私有暫存目錄，限制成員數、單檔與總展開大小，拒絕絕對路徑、路徑穿越、重複／大小寫碰撞、非目錄祖先及特殊檔案；Windows 拒絕連結與保留裝置名，Unix 連結限制在 App 樹內，最後解析 symlink chain。五平台打包流程額外解壓真正產出的封裝，再執行精確 Commit 離線 smoke test。macOS 此測試解壓不還原 AppleDouble/resource fork、ACL 或完整原生 metadata，並非正式 macOS 安裝器；尚需原生 metadata/簽章驗收。模組未接 GUI、未整合程序互斥或自動替換。不得將任意未驗證的封裝當成可信輸入。
