@@ -211,3 +211,7 @@ CI 收據仍保留完整 SHA / Run ID / Attempt / Conclusion 供歷史查詢，�
 ### Chrome Extension：Web Companion 第一階段
 
 新增 [chrome-extension](chrome-extension/README.md)，Manifest V3 + TypeScript，明確點擊才選擇目前對話、儲存本機網址與續接文字、複製文字及切換唯一相符分頁。無相符分頁才開啟指定網址，不讀網頁內容、不自動送出、不存登入憑證。一般 CI 的 Linux job 編譯、執行模擬分頁測試並上傳獨立 Chrome artifact。尚未接桌面 Native Messaging、尚未在真實 Chrome 驗收；既有桌面功能不變。完整 Web 自動化仍受 WEB-FIRST.md 的整合條件限制。無需本地 Agent。
+
+### Native Messaging 第二階段：通訊原型
+
+新增 native_host.py 的二進位 framing、指定 Extension ID／origin 驗證、16 KiB 限制、版本化 hello 握手，以及 TypeScript 回覆驗證。三平台 Python subprocess 測試與 Linux Node→Python 真實 pipe 相容性測試；尚未安裝原生 host、未連線實際 Chrome、未傳輸任務或操作對話。下一步為明確的本機配對、註冊及卸載，完整規格見 [Native Messaging](docs/NATIVE-MESSAGING.md)。

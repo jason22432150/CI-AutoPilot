@@ -28,3 +28,7 @@ Manual Web integration is accepted within the reported macOS test scope. Do not 
 ## Browser companion phase 1 (approved direction)
 
 The user approved a Chrome extension companion. Manifest V3 + TypeScript now provides explicitly clicked tab selection, local settings and clipboard handoff without reading page content. This is a browser navigation component, not a ChatGPT response transport. Native Messaging and service worker are deferred to a separate phase; no permissions for them are requested in phase 1. The supported integration acceptance gate above remains unchanged. CI tests use simulated tab actions; real Chrome installation is not yet accepted. See chrome-extension/README.md.
+
+## Browser companion phase 2 (protocol)
+
+Source-mode one-shot Native Messaging handshake and cross-language contract tests implemented. No registered host, browser nativeMessaging permission or task exchange yet. See NATIVE-MESSAGING.md. Existing-conversation remote response transport remains blocked.

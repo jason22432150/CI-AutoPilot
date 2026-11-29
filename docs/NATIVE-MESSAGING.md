@@ -1,0 +1,14 @@
+# Native Messaging — Phase 2 protocol prototype
+
+Official Chrome protocol: https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging
+
+The source-mode Python host and TypeScript contract implement a one-shot hello handshake, not task transfer. Each frame is UTF-8 JSON prefixed by a native-endian unsigned 32-bit byte length. Local limit 16 KiB in both directions. Reject malformed/truncated/oversize frames, duplicate JSON keys, non-finite JSON, unsupported schema/version/command and mismatched caller origin. stdout contains only framed replies. On Windows set binary I/O.
+
+Request: {"version":1,"type":"hello","id":"0123456789abcdef0123456789abcdef"}.
+Reply: same version and id, type hello_ack, host io.github.jason22432150.ciautopilot, capabilities ["hello"].
+
+The prototype accepts a locally fixed 32-character extension ID and checks Chrome's caller origin exactly. The command-line origin is not independent authentication against another local process. The next phase must implement an explicit per-user host registration restricted to a single allowed_origins entry, a trusted absolute launcher path, safe install/uninstall, and actual Chrome handshake. No wildcard origins; no shell command from the browser. No installed host or nativeMessaging permission yet, no desktop task access or remote response extraction.
+
+Tests run binary subprocess pipes on macOS, Windows and Linux; Linux Chrome extension CI also sends a real framed request from Node to Python. Tests do not launch Chrome or register the host.
+
+The user-confirmed extension is unchanged. Do not enable unattended sending or output extraction; the supported existing-conversation transport gate in WEB-FIRST.md remains unchanged.
