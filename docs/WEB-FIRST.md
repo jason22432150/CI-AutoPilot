@@ -4,7 +4,7 @@
 
 The user's priority is a closed loop in an **existing ChatGPT Web conversation**, with its existing project context and tools. On completion of all selected GitHub Actions for the monitored branch, continue once, wait for the assistant's final response, and act on its final AUTO marker. CONTINUE permits another turn; WAIT_CI waits for new CI; HUMAN_REQUIRED, COMPLETED, CONTEXT_LIMIT, BLOCKED or unrecognized status stop. Retain receipts, duplicate suppression, limits and explicit recovery after uncertainty.
 
-Local Codex CLI / agent work is deferred, including new features and real-device acceptance. Preserve the existing experimental implementation for possible future use; do not require users to install or test Codex for this milestone. Existing GUI manual web handoff remains supported and was accepted on macOS at ca1d309 (16/16 across two stages).
+Local Codex CLI / agent work is deferred, including new features and real-device acceptance. Preserve the existing experimental implementation for possible future use; do not require users to install or test Codex for this milestone. Existing GUI manual web handoff remains supported. User-reported macOS acceptance now covers ca1d309 (16 operations), ba6523d (6 operations), and 56e8a45 (9 operations), 31 passing checks across versions, including repeated checks. See ALPHA-ACCEPTANCE.md. In particular, manually confirmed CONTINUE, WAIT_CI, stale WAIT_CI rejection, consumed CI rejection, COMPLETED and restart without automatic continuation passed on 56e8a45. No evidence of unattended Web submission or remote response retrieval.
 
 ## Supported integration boundary
 
@@ -20,3 +20,7 @@ Do not implement DOM scraping, screenshot/OCR extraction of assistant output, un
 ## Acceptance gate
 
 Full Web continuation is blocked pending a documented supported integration or a user-approved change to the required conversation/trigger model. Keep the already tested manual mode intact. No claim of full automation or stable release based on simulated tests. The next implementation must demonstrably target the selected existing conversation, accept the specified CI completion trigger, receive a supported final status signal and fail closed on unknown/partial response, authorization failure, rate limits or duplicate events.
+
+## Current checkpoint
+
+Manual Web integration is accepted within the reported macOS test scope. Do not repeatedly extend unrelated desktop functionality to give the appearance of progress on full Web automation. The remaining primary blocker is a supported existing-conversation transport and final-response signal. Resume full automation development only when this gate can be satisfied; no new local Agent work is required. Retain known-good 56e8a45 for real-device use. Documentation-only follow-up does not invalidate the reported build's acceptance.

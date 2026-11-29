@@ -203,3 +203,7 @@ CI 收據仍保留完整 SHA / Run ID / Attempt / Conclusion 供歷史查詢，�
 ### WAIT_CI 狀態轉換防護
 
 只有同一綁定的本機 checkpoint 為 awaiting_response 時，回填 WAIT_CI 才能啟動監控。SQLite 原子條件更新將其轉為 monitoring；重複確認、已停止、暫停、就緒、驗證中或沒有待確認回覆時不會啟動／重啟 worker，也不會修改原 checkpoint。首次啟動請使用「開始監控」。重啟後待確認回覆仍可手動回填；若程式在狀態轉換後中斷，依 monitoring 恢復提示手動開始。新增跨程序競爭與 GUI 回歸測試。此機制僅驗證本機狀態，無法驗證遠端回覆是否為最新，仍需使用者確認且不構成 Web 全自動續接。
+
+### Web 續接整合實機驗收
+
+56e8a45 已取得使用者回報 9/9 通過：指定對話開啟、CONTINUE 確認後直接續接、WAIT_CI 恢復及重複確認防護、CI 收據去重、COMPLETED 停止、重啟不自動續接及版本辨識。與先前 22 項合計 31 項操作通過（跨版本且包含重複操作）。詳見 [Alpha 驗收清單](docs/ALPHA-ACCEPTANCE.md)。人工確認流程已完成上述實機驗收；仍非無人值守 Web 閉環。下一步依 [WEB-FIRST.md](docs/WEB-FIRST.md) 的官方整合條件，不以其他功能擴充替代核心目標。本地 Agent 暫緩。
