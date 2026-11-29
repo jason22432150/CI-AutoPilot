@@ -285,3 +285,34 @@ class TestDesktopGUI(unittest.TestCase):
         self.assertFalse(self.app.transfer_button.instate(["disabled"]))
         self.assertTrue(self.app.cancel_download_button.instate(["disabled"]))
         self.assertFalse(self.errors)
+
+    def test_prepare_requires_idle_packaged_app(self):
+        panel = self.app.panels[0]
+        candidate = dict(url="https://github.com/jason22432150/CI-AutoPilot/actions/runs/20/artifacts/45",
+                         artifact_id=45, commit="b"*40, target="macos-arm64",
+                         digest="sha256:"+"c"*64, size=100)
+        self.app.update_events.put(("可用建置", candidate))
+        self.app.drain_update()
+        self.assertTrue(self.app.prepare_button.instate(["disabled"]))
+        self.app.install_path = Path(self.tmp.name) / "CI-AutoPilot.app"
+        self.app.sync_prepare_button()
+        self.assertFalse(self.app.prepare_button.instate(["disabled"]))
+        panel.active = panel.config()
+        self.app.sync_prepare_button()
+        self.assertTrue(self.app.prepare_button.instate(["disabled"]))
+        with patch("desktop.filedialog.askopenfilename") as picker:
+            self.app.start_prepare()
+            picker.assert_not_called()
+        panel.active = None
+        self.app.sync_prepare_button()
+        with patch("desktop.filedialog.askopenfilename", return_value="artifact.zip"), patch(
+                "desktop.filedialog.askdirectory", return_value=self.tmp.name), patch(
+                "desktop.messagebox.askyesno", return_value=True), patch("desktop.threading.Thread") as thread:
+            self.app.start_prepare()
+            thread.assert_called_once()
+        self.assertTrue(self.app.preparing)
+        self.assertTrue(self.app.prepare_button.instate(["disabled"]))
+        self.app.update_events.put(("安裝準備完成", candidate))
+        self.app.drain_update()
+        self.assertFalse(self.app.preparing)
+        self.assertFalse(self.errors)

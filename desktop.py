@@ -15,6 +15,7 @@ from github_tls import bundled_context, tls_self_test
 from version_info import read_build_info, build_label, check_update_candidate
 from artifact_verify import can_verify, verify_artifact
 from artifact_download import can_download, download_artifact, DownloadCancelled
+from update_prepare import installed_app, prepare_update
 from tray_bridge import TrayBridge, supported as tray_supported
 from agent_loop import State, validate_binding, loop
 from agent_lock import agent_lock, lock_directory, AgentBusy
@@ -734,6 +735,8 @@ class App:
         self.update_candidate = None
         self.download_cancel = None
         self.download_progress = queue.Queue()
+        self.preparing = False
+        self.install_path = installed_app()
         root.title("CI-AutoPilot · " + build_label(self.build_info))
         # Some native themes (notably Aqua) do not honor custom colors.
         # The explicit disabled label remains visible in those themes.
@@ -780,6 +783,8 @@ class App:
         self.transfer_button.pack(side="right", padx=4)
         self.cancel_download_button = ActionButton(download_bar, text="取消下載", command=self.cancel_download, state="disabled")
         self.cancel_download_button.pack(side="right")
+        self.prepare_button = ActionButton(download_bar, text="備份並準備安裝", command=self.start_prepare, state="disabled")
+        self.prepare_button.pack(side="right", padx=4)
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=8, pady=8)
         try:
@@ -802,6 +807,7 @@ class App:
         self.verify_button.set_enabled(False)
         self.download_button.set_enabled(False)
         self.transfer_button.set_enabled(False)
+        self.prepare_button.set_enabled(False)
         self.update_button.set_enabled(False)
         self.transfer_status.set("")
         self.update_status.set("檢查 Alpha 建置及 CI…")
@@ -831,6 +837,7 @@ class App:
             self.download_cancel = None
             self.cancel_download_button.set_enabled(False)
             self.transfer_status.set("")
+        self.preparing = False
         self.update_pending = False
         self.update_candidate = candidate
         self.update_url = candidate["url"] if candidate else None
@@ -839,6 +846,12 @@ class App:
         self.download_button.set_enabled(candidate is not None)
         self.verify_button.set_enabled(can_verify(candidate))
         self.transfer_button.set_enabled(can_download(candidate))
+        self.sync_prepare_button()
+
+    def sync_prepare_button(self):
+        self.prepare_button.set_enabled(bool(self.install_path and not self.update_pending
+                                             and can_download(self.update_candidate)
+                                             and not any(p.active or p.discovering for p in self.panels)))
 
     def open_update(self):
         if self.update_url:
@@ -857,6 +870,7 @@ class App:
         self.download_button.set_enabled(False)
         self.verify_button.set_enabled(False)
         self.transfer_button.set_enabled(False)
+        self.prepare_button.set_enabled(False)
         self.update_status.set("正在驗證外層 Artifact 與內層封裝…")
         def worker():
             try:
@@ -878,7 +892,7 @@ class App:
         candidate = dict(self.update_candidate)
         cancel = self.download_cancel = threading.Event()
         self.update_pending = True
-        for button in (self.update_button, self.download_button, self.verify_button, self.transfer_button):
+        for button in (self.update_button, self.download_button, self.verify_button, self.transfer_button, self.prepare_button):
             button.set_enabled(False)
         self.cancel_download_button.set_enabled(True)
         self.update_status.set("下載 Alpha 建置；不會安裝或停止監控")
@@ -902,6 +916,46 @@ class App:
             self.download_cancel.set()
             self.cancel_download_button.set_enabled(False)
             self.transfer_status.set("取消中；等待下載清理…")
+
+    def start_prepare(self):
+        if (self.update_pending or not self.install_path or not can_download(self.update_candidate)
+                or any(p.active or p.discovering for p in self.panels)):
+            return
+        artifact = filedialog.askopenfilename(parent=self.root, title="選擇原始 GitHub Artifact ZIP",
+                                               filetypes=[("ZIP", "*.zip")])
+        if not artifact:
+            return
+        parent = filedialog.askdirectory(parent=self.root, title="選擇安裝準備與備份目錄")
+        if not parent:
+            return
+        if not messagebox.askyesno("備份並準備安裝",
+                "重新驗證新版、複製目前 App 至獨立備份目錄。"
+                "不替換 App、不修改任務紀錄；完成後由你手動安裝。確定？"):
+            return
+        if any(p.active or p.discovering for p in self.panels):
+            return
+        try:
+            self.save()
+        except OSError:
+            messagebox.showerror("儲存失敗", "請先確認設定能正常保存")
+            return
+        candidate = dict(self.update_candidate)
+        info, source = dict(self.build_info), self.install_path
+        self.update_pending = self.preparing = True
+        for button in (self.update_button, self.download_button, self.verify_button,
+                       self.transfer_button, self.prepare_button):
+            button.set_enabled(False)
+        self.update_status.set("重新驗證新版並備份舊 App…")
+        def worker():
+            try:
+                path = prepare_update(artifact, parent, candidate, source, info)
+                message = "安裝準備完成（未安裝）；請閱讀目錄內指引：" + str(path)
+            except ValueError as exc:
+                message = "安裝準備失敗：" + str(exc)
+            except Exception:
+                message = "安裝準備失敗；請檢查磁碟空間及備份目錄權限"
+            self.update_events.put((message, candidate))
+        threading.Thread(target=worker, daemon=False).start()
 
     def add(self, config=None):
         panel = ProjectPanel(self, config or new_project())
@@ -1026,9 +1080,13 @@ class App:
         active = sum(p.active is not None for p in self.panels)
         ready = sum(p.ready for p in self.panels)
         self.overview.set(f"專案 {len(self.panels)} 個｜活躍 {active} 個（CI 就緒 {ready} 個）")
+        self.sync_prepare_button()
         self.root.after(200, self.drain)
 
     def close(self):
+        if self.preparing:
+            messagebox.showinfo("備份進行中", "請等待備份與驗證完成後再結束程式。")
+            return
         if self.download_cancel is not None:
             self.cancel_download()
             messagebox.showinfo("下載停止中", "請等下載清理完成後再結束程式。")

@@ -133,3 +133,7 @@ App 標題顯示 0.1.0-alpha、建置 Commit（CI checkout SHA）及平台。CI 
 ### App 內下載並驗證（Alpha）
 
 手動檢查更新後，若取得有效 Artifact ID、大小及 SHA-256，點「下載並驗證」並選擇目錄。使用 GitHub Actions 官方 Artifact ZIP API（https://docs.github.com/en/rest/actions/artifacts#download-an-artifact）；授權只送到 api.github.com，禁止自動轉址，另建不含 Token 的 HTTPS 下載請求，僅接受指定 GitHub/Azure 儲存網域，服務改變時可退回瀏覽器。限制下載大小、網路逾時與總下載時間，顯示進度並允許取消；在選取目錄建立唯一子目錄，先寫 download.part，雙層 SHA-256 通過後才改名為 ZIP。失敗或取消嘗試清理暫存目錄，程序強制終止或磁碟錯誤可能留下 .part。關閉 App 前先取消並等清理完成。下載不中斷監控，不解壓、不安裝、不執行、不自動重啟；仍須使用者確認並手動替換。CI 使用模擬下載服務測試，不代表已驗證真實 Token/短效下載網址或各平台實機。
+
+### Alpha 安裝準備與舊版備份
+
+標準名稱的已封裝 App、已查詢新版 Artifact 且所有專案停止時才啟用「備份並準備安裝」。由使用者選原始 ZIP 與 App 之外的目的地並確認。先保存現有設定，再於唯一目錄重新驗證原始 ZIP、取出已校驗的內層封裝（不解壓 App）、複製目前完整 App 到 old-application（macOS 用 ditto 保留 bundle 資源，Windows/Linux 保留 symlink），建立 PREPARED.json 與繁體中文安裝/復原指引。原 App 不修改；家目錄設定與 SQLite 保持原位，不回復舊收據。失敗嘗試移除新建的準備目錄，絕不刪除原 App。準備期間不可退出；此流程不會自動關閉監控、替換 App、執行新程式或自動回復。備份可供人工回復，但實際安裝、原生簽章與跨版本資料相容性仍待實機測試。更名的 App、來源碼及不符合標準封裝路徑不支援此功能。
