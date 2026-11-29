@@ -153,3 +153,7 @@ update_stage.py 僅將已信任的內層 ZIP/TAR.GZ 封裝展開至獨立私有�
 ### 離線安裝整合核心（內部測試）
 
 update_install.py 串接 desktop lifetime lock、重新查詢可信 GitHub CI/Artifact metadata、原始 ZIP 雙層驗證、獨立 staging、舊版與新版 Commit 健康檢查、目錄切換及復原 journal。只接受已知舊 Commit 與指定新版 Commit，不信任本機 receipt 的 hash，更新候選改變時中止。鎖在查詢前取得並持有至切換／回復完成。測試使用隔離暫存目錄及模擬 GitHub/健康檢查，不會替換實際 App；尚未封裝獨立安裝器或接 GUI、尚未完成真實新版啟動驗收。內部核心僅允許 Windows/Linux 目標，macOS 原生 metadata、簽章及公證未完成前拒絕安裝。舊版或其他不遵守鎖協定的程序必須先由呼叫者確認關閉，不可從正在執行的 App 呼叫此函式。
+
+### macOS 原生封裝驗證（CI）
+
+macOS 兩種架構的打包流程在既有安全解壓測試通過後，對本機 CI 自己建立的 ZIP 額外執行原生 ditto 解壓。比較原始及解壓 App 的目錄結構、資料分支 SHA-256、相對 symlink、執行位元；對兩份 App 執行 codesign --verify --deep --strict，最後執行解壓後的 Commit 健康檢查。單元測試另外使用原生工具驗證測試檔的 Resource Fork 與自訂 extended attribute 能往返保存。嚴格簽章完整性檢查不代表已取得 Developer ID 或 Apple notarization。原生解壓函式僅供 CI 自產封裝驗證，不接收使用者下載的任意 ZIP；目前 macOS 自動安裝仍停用，不修改現有 App，也不宣告所有 ACL/metadata 已比對。

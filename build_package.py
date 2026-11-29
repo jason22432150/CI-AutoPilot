@@ -12,6 +12,7 @@ from pathlib import Path
 from app_icon import write_assets
 from version_info import write_build_info
 from update_stage import stage_package, executable_path
+from macos_package import native_extract_generated, verify_native_bundle
 
 ROOT = Path(__file__).resolve().parent
 
@@ -83,6 +84,15 @@ def build(expected):
         staged_exe = executable_path(staged, actual)
         command = [str(staged_exe), "--verify-build", expected_commit] if expected_commit else [str(staged_exe), "--self-test"]
         subprocess.run(command, check=True, timeout=60)
+    if sys.platform == "darwin":
+        # This archive was produced locally above and passed bounded extraction.
+        # Use native ditto only on the CI-generated package, never user input.
+        with tempfile.TemporaryDirectory(prefix="ci-autopilot-native-smoke-") as temp:
+            restored = native_extract_generated(archive, temp)
+            verify_native_bundle(directory, restored)
+            restored_exe = executable_path(restored, actual)
+            command = [str(restored_exe), "--verify-build", expected_commit] if expected_commit else [str(restored_exe), "--self-test"]
+            subprocess.run(command, check=True, timeout=60)
     with archive.open("rb") as handle:
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
     archive.with_name(archive.name + ".sha256").write_text(
