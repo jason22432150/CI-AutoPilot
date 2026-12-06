@@ -1,11 +1,13 @@
 """Correlated Chrome → desktop AUTO status reports (fixture only)."""
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 from ledger import Ledger
-from native_host import ProtocolError, report_status, take_handoff
+from native_host import STATUS_TTL, ProtocolError, report_status, take_handoff
 from projects import new_project
 
 
@@ -76,6 +78,47 @@ class TestStatusReport(unittest.TestCase):
                 range(8)))
         self.assertEqual(sum(results), 1)
         self.assertEqual(self.db.consume_status(self.cfg), (True, "CONTINUE"))
+
+    def test_two_project_handoffs_and_statuses_are_isolated(self):
+        first = self._claim_and_take()
+        other = new_project(dict(repo="other/repo", ids="2",
+                                 url="https://chatgpt.com/g/g-test/c/second"))
+        other_key = ("other-sha", ((20, 1, "success"),))
+        self.assertTrue(self.db.claim_guarded(other, other_key, browser_handoff=True)[0])
+        second = take_handoff(self.path, {**self.take, "url": other["url"]})["handoff"]
+        self.assertIsNotNone(second)
+        self.assertNotEqual(first, second["turn_id"])
+        self.assertFalse(self._report(first, url=other["url"])["accepted"])
+        self.assertFalse(self._report(second["turn_id"])["accepted"])
+        self.assertTrue(self._report(second["turn_id"], "[AUTO:COMPLETED]",
+                                     url=other["url"])["accepted"])
+        self.assertTrue(self._report(first)["accepted"])
+        # Consuming one binding must not erase the other's pending report.
+        self.assertEqual(self.db.consume_status(other), (True, "COMPLETED"))
+        self.assertEqual(self.db.consume_status(self.cfg), (True, "WAIT_CI"))
+        self.assertEqual(self.db.consume_status(other), (False, None))
+        self.assertEqual(self.db.consume_status(self.cfg), (False, None))
+
+    def test_expired_turn_cannot_report_or_create_inbox(self):
+        turn = self._claim_and_take()
+        with patch("native_host.time.time", return_value=time.time() + STATUS_TTL + 1):
+            self.assertFalse(self._report(turn)["accepted"])
+        self.assertEqual(self.db.consume_status(self.cfg), (False, None))
+        self.assertEqual(self.db.load_checkpoint(self.cfg), "awaiting_response")
+
+    def test_old_turn_cannot_report_after_new_ci_handoff(self):
+        old = self._claim_and_take()
+        self.assertTrue(self._report(old)["accepted"])
+        self.assertEqual(self.db.consume_status(self.cfg), (True, "WAIT_CI"))
+        self.assertTrue(self.db.resume_wait_ci(self.cfg))
+        next_key = ("next-sha", ((11, 1, "success"),))
+        self.assertTrue(self.db.claim_guarded(self.cfg, next_key, browser_handoff=True)[0])
+        new = take_handoff(self.path, self.take)["handoff"]
+        self.assertIsNotNone(new)
+        self.assertNotEqual(old, new["turn_id"])
+        self.assertFalse(self._report(old, "[AUTO:COMPLETED]")["accepted"])
+        self.assertTrue(self._report(new["turn_id"], "[AUTO:BLOCKED]")["accepted"])
+        self.assertEqual(self.db.consume_status(self.cfg), (True, "BLOCKED"))
 
     def test_malicious_report_schema(self):
         turn_id = self._claim_and_take()

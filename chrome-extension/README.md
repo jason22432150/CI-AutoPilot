@@ -36,4 +36,4 @@ macOS 桌面 App 在 CI 就緒後可選「交給 Chrome（一次性）」。重�
 
 ## Phase 5（狀態回報，0.1.3）
 
-領取桌面交接時一併取得 `turn_id`。使用者在 ChatGPT 完成回覆後，將最終一行 `[AUTO:…]` 貼入擴充功能，點「回報狀態至桌面」。Host 只接受相符對話與 turn 的一次性回報；桌面套用既有 CONTINUE／WAIT_CI／停止邏輯。未知標記會讓桌面安全停止。仍不自動送出、不擷取網頁。必須從相符 Commit 來源重新 `uninstall`／`install` Native Host。Apps SDK／MCP 送出路徑見 [INTEGRATION-CANDIDATES.md](../docs/INTEGRATION-CANDIDATES.md)。
+領取桌面交接時一併取得 `turn_id`。使用者在 ChatGPT 完成回覆後，將最終一行 `[AUTO:…]` 貼入擴充功能，點「回報狀態至桌面」。Host 只接受相符對話與 turn 的一次性回報；桌面套用既有 CONTINUE／WAIT_CI／停止邏輯。未知標記會讓桌面安全停止。仍不自動送出、不擷取網頁。更新前先停止所有監控並確認沒有尚未完成的交接，再使用相符新版來源解除註冊及重新安裝 Native Host。新版解除註冊接受完整相符的目前格式與已知 0.1.1／0.1.2 manifest；不接受其他描述、路徑、origin 或額外檔案，不覆寫既有註冊。解除註冊只移除 Host 註冊與私有 Host 檔案，不會刪除桌面設定或 SQLite 紀錄；若失敗，保留現有檔案並停止升級。若新版安裝失敗，可從已備份的原版本來源重新註冊相同 Extension ID，不停用安全防護。實機升級仍待驗收。Apps SDK／MCP 送出路徑見 [INTEGRATION-CANDIDATES.md](../docs/INTEGRATION-CANDIDATES.md)。

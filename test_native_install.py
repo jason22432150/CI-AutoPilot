@@ -37,6 +37,54 @@ class TestNativeInstall(unittest.TestCase):
         self.assertFalse(self.private.exists())
         self.assertTrue(self.manifest.parent.is_dir())
 
+    def _legacy_registration(self):
+        install(self.home, EXT)
+        # Reconstruct the historical manifest exactly, independently of
+        # the new installer helper so a changed helper cannot mask a regression.
+        old = {"name": HOST_NAME,
+               "description": "CI-AutoPilot Web Companion (hello handshake only)",
+               "path": str(self.private / "launch"), "type": "stdio",
+               "allowed_origins": [expected_origin(EXT)]}
+        self.manifest.write_bytes((json.dumps(old, indent=2) + "\n").encode("utf-8"))
+        return old
+
+    def test_known_legacy_registration_can_be_removed_and_reinstalled(self):
+        self._legacy_registration()
+        uninstall(self.home, EXT)
+        self.assertFalse(self.manifest.exists())
+        self.assertFalse(self.private.exists())
+        install(self.home, EXT)
+        self.assertEqual(json.loads(self.manifest.read_text())["description"],
+                         "CI-AutoPilot Web Companion (hello, handoff, status report)")
+        uninstall(self.home, EXT)
+        self.assertFalse(self.private.exists())
+
+    def test_legacy_registration_rejects_other_origin_path_and_description(self):
+        old = self._legacy_registration()
+        for changes in (
+                {"allowed_origins": [expected_origin("b" * 32)]},
+                {"path": str(self.home / "other-launcher")},
+                {"description": "unknown version"},
+                {"type": "other"},
+                {"extra": True}):
+            with self.subTest(changes=changes):
+                altered = (json.dumps({**old, **changes}, indent=2) + "\n").encode("utf-8")
+                self.manifest.write_bytes(altered)
+                with self.assertRaises(ValueError):
+                    uninstall(self.home, EXT)
+                self.assertEqual(self.manifest.read_bytes(), altered)
+                self.assertTrue((self.private / "launch").is_file())
+                self.assertTrue((self.private / "native_host.py").is_file())
+
+    def test_legacy_registration_with_extra_file_is_preserved(self):
+        self._legacy_registration()
+        extra = self.private / "unrelated"
+        extra.write_text("keep")
+        with self.assertRaises(ValueError):
+            uninstall(self.home, EXT)
+        self.assertTrue(self.manifest.is_file())
+        self.assertEqual(extra.read_text(), "keep")
+
     def test_existing_manifest_is_preserved(self):
         self.manifest.parent.mkdir(parents=True)
         self.manifest.write_text("other registration")
