@@ -9,7 +9,9 @@ from pathlib import Path
 from native_host import HOST_NAME, expected_origin
 
 MANIFEST = HOST_NAME + ".json"
-DESCRIPTION = "CI-AutoPilot Web Companion (hello handshake only)"
+DESCRIPTION = "CI-AutoPilot Web Companion (hello, handoff, status report)"
+# Exact historical description from the 0.1.1/0.1.2 source installer.
+LEGACY_DESCRIPTION = "CI-AutoPilot Web Companion (hello handshake only)"
 
 
 def paths(home):
@@ -49,8 +51,8 @@ def write_new(path, content, mode=0o600):
         raise
 
 
-def manifest_bytes(launcher, extension_id):
-    return (json.dumps({"name": HOST_NAME, "description": DESCRIPTION,
+def manifest_bytes(launcher, extension_id, description=DESCRIPTION):
+    return (json.dumps({"name": HOST_NAME, "description": description,
                         "path": str(launcher), "type": "stdio",
                         "allowed_origins": [expected_origin(extension_id)]},
                        indent=2) + "\n").encode("utf-8")
@@ -97,8 +99,12 @@ def uninstall(home, extension_id):
     check_dirs(manifest.parent, home)
     check_dirs(private, home)
     launcher, script = private / "launch", private / "native_host.py"
+    # Permit only the exact current or known historical registration. All
+    # other fields, serialization, path, origin and directory checks stay strict.
+    allowed = {manifest_bytes(launcher, extension_id, description)
+               for description in (DESCRIPTION, LEGACY_DESCRIPTION)}
     if (not regular(manifest) or manifest.stat().st_size > 16384
-            or manifest.read_bytes() != manifest_bytes(launcher, extension_id)):
+            or manifest.read_bytes() not in allowed):
         raise ValueError("Registration differs from expected; refusing removal")
     if set(private.iterdir()) != {launcher, script} or not all(
             regular(p) for p in (launcher, script)):
