@@ -468,7 +468,7 @@ class TestDesktopGUI(unittest.TestCase):
         panel.stop()
         self.assertFalse(self.errors)
 
-    def _pending_chrome_status(self):
+    def _pending_chrome_status(self, marker="[AUTO:WAIT_CI]"):
         from native_host import report_status, take_handoff
         panel = self.app.panels[0]
         self.assertTrue(self.app.ledger.claim_guarded(
@@ -483,13 +483,13 @@ class TestDesktopGUI(unittest.TestCase):
         self.assertTrue(report_status(self.ledger_path, {
             "version": 1, "type": "report_status", "id": "b" * 32,
             "url": self.cfg["url"], "turn_id": handoff["turn_id"],
-            "marker": "[AUTO:WAIT_CI]"})["accepted"])
+            "marker": marker})["accepted"])
         return panel
 
     def test_remote_status_idle_does_not_poll(self):
         panel = self.app.panels[0]
         panel.active = panel.config()
-        with patch.object(self.app.ledger, "consume_status") as consume:
+        with patch.object(self.app.ledger, "peek_status") as consume:
             panel.poll_remote_status()
             consume.assert_not_called()
 
@@ -497,7 +497,7 @@ class TestDesktopGUI(unittest.TestCase):
         panel = self._pending_chrome_status()
         writer = sqlite3.connect(self.ledger_path)
         try:
-            writer.execute("BEGIN IMMEDIATE")
+            writer.execute("BEGIN EXCLUSIVE")
             panel.poll_remote_status()
             self.assertEqual(panel.remote_status_failures, 1)
             self.assertIn("暫時鎖定", panel.status.get())
@@ -520,7 +520,7 @@ class TestDesktopGUI(unittest.TestCase):
         generation = panel.generation
         writer = sqlite3.connect(self.ledger_path)
         try:
-            writer.execute("BEGIN IMMEDIATE")
+            writer.execute("BEGIN EXCLUSIVE")
             with patch.object(self.app.ledger, "checkpoint") as checkpoint, patch.object(
                     self.app.ledger, "revoke_browser") as revoke, patch.object(
                     panel, "apply_status_tag") as apply:
@@ -544,7 +544,7 @@ class TestDesktopGUI(unittest.TestCase):
 
     def test_remote_status_nonbusy_error_pauses_without_leaking_exception(self):
         panel = self._pending_chrome_status()
-        with patch.object(self.app.ledger, "consume_status",
+        with patch.object(self.app.ledger, "peek_status",
                           side_effect=sqlite3.DatabaseError("private path")):
             panel.poll_remote_status()
         self.assertIsNone(panel.active)
@@ -552,17 +552,80 @@ class TestDesktopGUI(unittest.TestCase):
         self.assertNotIn("private path", panel.log.get("1.0", "end"))
         self.assertEqual(self.app.ledger.consume_status(self.cfg), (True, "WAIT_CI"))
 
-    def test_manual_marker_is_retained_if_channel_clear_fails(self):
+    def test_manual_marker_and_report_retained_if_transition_fails(self):
         panel = self._pending_chrome_status()
         panel.marker.insert(0, "[AUTO:WAIT_CI]")
-        with patch.object(self.app.ledger, "clear_response_channel",
-                          side_effect=sqlite3.OperationalError("busy")), patch.object(
-                              panel, "apply_status_tag") as apply:
+        with patch.object(self.app.ledger, "resume_wait_ci",
+                          side_effect=sqlite3.OperationalError("busy")), patch(
+                              "desktop.messagebox.showerror"), patch("desktop.threading.Thread") as thread:
             panel.apply_marker()
-            apply.assert_not_called()
+            thread.assert_not_called()
         self.assertEqual(panel.marker_text.get(), "[AUTO:WAIT_CI]")
-        self.assertTrue(panel.remote_status_pending)
-        self.assertIn("保留標記", panel.status.get())
+        self.assertFalse(panel.remote_status_pending)
+        self.assertEqual(self.app.ledger.peek_status(self.cfg), (True, "WAIT_CI"))
+
+    def test_remote_wait_ci_transition_clears_report_once(self):
+        panel = self._pending_chrome_status()
+        with patch("desktop.threading.Thread") as thread:
+            panel.poll_remote_status()
+            panel.poll_remote_status()
+            thread.return_value.start.assert_called_once()
+        self.assertEqual(self.app.ledger.load_checkpoint(self.cfg), "monitoring")
+        self.assertEqual(self.app.ledger.peek_status(self.cfg), (False, None))
+
+    def test_remote_wait_ci_failure_leaves_pending_for_recovery(self):
+        panel = self._pending_chrome_status()
+        with patch.object(self.app.ledger, "resume_wait_ci", return_value=False), patch(
+                "desktop.threading.Thread") as thread:
+            panel.poll_remote_status()
+            panel.poll_remote_status()
+            thread.assert_not_called()
+        self.assertEqual(self.app.ledger.peek_status(self.cfg), (True, "WAIT_CI"))
+        self.assertFalse(panel.remote_status_pending)
+        panel.stop(record=False, preserve_response=True)
+        panel.restore_hint(panel.config())
+        self.assertIn("尚未套用", panel.status.get())
+        with patch.object(panel, "apply_status_tag") as apply:
+            panel.show_pending_status()
+            apply.assert_not_called()
+        self.assertIn("[AUTO:WAIT_CI]", panel.status.get())
+        self.assertEqual(panel.marker_text.get(), "")
+        self.assertEqual(self.app.ledger.peek_status(self.cfg), (True, "WAIT_CI"))
+
+    def test_remote_continue_cancel_keeps_report_without_reprompt(self):
+        panel = self._pending_chrome_status("[AUTO:CONTINUE]")
+        with patch("desktop.messagebox.askyesno", return_value=False) as ask, patch(
+                "desktop.webbrowser.open") as browser:
+            panel.poll_remote_status()
+            panel.poll_remote_status()
+            ask.assert_called_once()
+            browser.assert_not_called()
+        self.assertEqual(self.app.ledger.budget(self.cfg)[:2], (1, 0))
+        self.assertEqual(self.app.ledger.peek_status(self.cfg), (True, "CONTINUE"))
+
+    def test_remote_continue_confirm_commits_before_open(self):
+        panel = self._pending_chrome_status("[AUTO:CONTINUE]")
+        def opened(url):
+            self.assertEqual(self.app.ledger.peek_status(self.cfg), (False, None))
+            self.assertEqual(self.app.ledger.budget(self.cfg)[:2], (2, 0))
+            return True
+        with patch("desktop.messagebox.askyesno", return_value=True), patch(
+                "desktop.webbrowser.open", side_effect=opened) as browser:
+            panel.poll_remote_status()
+            panel.poll_remote_status()
+            browser.assert_called_once_with(self.cfg["url"])
+        self.assertEqual(self.app.ledger.load_checkpoint(self.cfg), "awaiting_response")
+
+    def test_remote_stop_failure_does_not_announce_completion(self):
+        panel = self._pending_chrome_status("[AUTO:COMPLETED]")
+        with patch.object(self.app.ledger, "checkpoint",
+                          side_effect=sqlite3.OperationalError("busy")), patch.object(
+                              panel, "alert") as alert:
+            panel.poll_remote_status()
+            alert.assert_not_called()
+        self.assertIn("保存或撤銷失敗", panel.status.get())
+        self.assertEqual(self.app.ledger.peek_status(self.cfg), (True, "COMPLETED"))
+        self.assertIsNone(panel.active)
 
     def test_ready_auto_open_is_opt_in_navigation_only(self):
         panel = self.app.panels[0]

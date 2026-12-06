@@ -133,6 +133,21 @@ class Ledger:
             JOIN checkpoints c ON s.binding=c.binding
             WHERE s.binding=? AND c.phase='awaiting_response'""", (key,)).fetchone()
 
+    def peek_status(self, config, *, nonblocking=False):
+        """Read a pending report without removing it.
+
+        The report remains durable until an explicit checkpoint transition
+        or next-turn claim clears the response channel in its transaction.
+        """
+        db = (sqlite3.connect(Path(self.path).resolve().as_uri() + "?mode=rw",
+                              uri=True, timeout=0)
+              if nonblocking else self.connect())
+        try:
+            row = self._pending_status(db, binding(config))
+            return (True, row[0]) if row is not None else (False, None)
+        finally:
+            db.close()
+
     def consume_status(self, config, *, nonblocking=False):
         """Atomically take one Chrome-reported AUTO tag for this binding.
 

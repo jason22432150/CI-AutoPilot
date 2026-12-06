@@ -152,6 +152,39 @@ class TestStatusReport(unittest.TestCase):
             Ledger(missing).consume_status(self.cfg, nonblocking=True)
         self.assertFalse(missing.exists())
 
+    def test_peek_survives_reopen_and_wait_ci_transition(self):
+        turn = self._claim_and_take()
+        self.assertTrue(self._report(turn)["accepted"])
+        self.assertEqual(self.db.peek_status(self.cfg, nonblocking=True), (True, "WAIT_CI"))
+        reopened = Ledger(self.path)
+        self.assertEqual(reopened.peek_status(self.cfg), (True, "WAIT_CI"))
+        self.assertTrue(reopened.resume_wait_ci(self.cfg))
+        self.assertFalse(reopened.resume_wait_ci(self.cfg))
+        self.assertEqual(reopened.peek_status(self.cfg), (False, None))
+
+    def test_peek_unknown_and_direct_claim_failure_preserve_report(self):
+        turn = self._claim_and_take()
+        self.assertTrue(self._report(turn, "unknown")["accepted"])
+        self.assertEqual(self.db.peek_status(self.cfg), (True, None))
+        capped = {**self.cfg, "max_rounds": "1"}
+        self.assertFalse(self.db.claim_direct(capped)[0])
+        self.assertEqual(self.db.peek_status(self.cfg), (True, None))
+        self.db.checkpoint(self.cfg, "stopped")
+        self.assertEqual(self.db.peek_status(self.cfg), (False, None))
+
+    def test_peek_does_not_take_write_lock(self):
+        turn = self._claim_and_take()
+        self.assertTrue(self._report(turn)["accepted"])
+        writer = sqlite3.connect(self.path)
+        try:
+            writer.execute("BEGIN IMMEDIATE")
+            self.assertEqual(self.db.peek_status(self.cfg, nonblocking=True),
+                             (True, "WAIT_CI"))
+        finally:
+            writer.rollback()
+            writer.close()
+        self.assertEqual(self.db.peek_status(self.cfg), (True, "WAIT_CI"))
+
     def test_malicious_report_schema(self):
         turn_id = self._claim_and_take()
         with self.assertRaises(ProtocolError):

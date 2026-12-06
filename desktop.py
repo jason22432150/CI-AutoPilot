@@ -150,6 +150,8 @@ class ProjectPanel:
         self.marker_button = ActionButton(frame, text="確認 AI 狀態", command=self.apply_marker, state="disabled")
         self.marker_text.trace_add("write", self.sync_marker_button)
         self.marker_button.grid(row=8, column=0, sticky="w", pady=8)
+        ttk.Button(browser_options, text="查看待處理回報",
+                   command=self.show_pending_status).pack(side="left", padx=4)
         self.agent_button = ActionButton(frame, text="Codex Agent 設定／啟動", command=self.agent_dialog)
         self.agent_button.grid(row=11, column=0, columnspan=2, sticky="w", pady=4)
         ttk.Label(frame, text="⊘ 表示目前不可操作").grid(row=11, column=1, sticky="e", pady=4)
@@ -326,8 +328,31 @@ class ProjectPanel:
             }
             if phase in hints:
                 self.status.set(hints[phase])
-        except Exception as exc:
-            self.status.set("無法讀取上次任務狀態：" + str(exc))
+            if phase == "awaiting_response":
+                pending, _ = self.app.ledger.peek_status(cfg)
+                if pending:
+                    self.status.set("上次有尚未套用的 Chrome 回報；請查看待處理回報並人工核對，不會自動恢復")
+        except Exception:
+            self.status.set("無法讀取上次任務狀態；請核對本機資料庫")
+
+    def show_pending_status(self):
+        """Inspect durable evidence; never dispatch or fill a marker implicitly."""
+        if self.active and self.active.get("_mode") == "agent":
+            return
+        try:
+            cfg = self.config()
+            validate(cfg["repo"], cfg["branch"], parse_workflow_ids(cfg["ids"]), cfg["url"])
+            pending, tag = self.app.ledger.peek_status(cfg, nonblocking=True)
+            if pending:
+                label = "[AUTO:" + tag + "]" if tag in {
+                    "WAIT_CI", "CONTINUE", "COMPLETED", "HUMAN_REQUIRED",
+                    "BLOCKED", "CONTEXT_LIMIT"} else "未知標記（應停止）"
+                self.status.set("尚未套用的 Chrome 回報：" + label +
+                                "；請核對原對話最新完整回覆後人工確認")
+            else:
+                self.status.set("沒有待處理的 Chrome 回報；不代表上一輪未送出")
+        except Exception:
+            self.status.set("無法讀取待處理回報；請核對本機資料庫，勿重複送出")
 
     def checkpoint(self, phase):
         if self.active:
@@ -533,6 +558,7 @@ class ProjectPanel:
         self.app.refresh_tab(self)
         threading.Thread(target=self.worker,
                          args=(self.generation, self.cancel, cfg, ids), daemon=True).start()
+        return True
 
     def worker(self, generation, cancel, cfg, ids):
         if cancel.is_set():
@@ -713,6 +739,7 @@ class ProjectPanel:
         self.chrome_button.set_enabled(False)
         self.status.set("已停止" if not error else "已停止；狀態保存失敗：" + error)
         self.app.refresh_tab(self)
+        return error is None
 
     def continue_chat(self, browser_handoff=False):
         if not self.ready or not self.active:
@@ -818,6 +845,9 @@ class ProjectPanel:
         self.active = cfg
         self.set_locked(True)
         self.open_manual_handoff(info)
+        # The direct-turn reservation committed, even if the clipboard/open
+        # side effect was uncertain. Never replay the previous marker.
+        return True
 
     def poll_remote_status(self):
         """Poll only an explicitly claimed Chrome handoff, with bounded lock retries."""
@@ -829,7 +859,7 @@ class ProjectPanel:
             return
         self.remote_status_due = now + REMOTE_STATUS_INTERVAL
         try:
-            accepted, tag = self.app.ledger.consume_status(self.active, nonblocking=True)
+            accepted, tag = self.app.ledger.peek_status(self.active, nonblocking=True)
         except Exception as exc:
             self.remote_status_failures += 1
             code = getattr(exc, "sqlite_errorcode", None)
@@ -856,6 +886,8 @@ class ProjectPanel:
             self.remote_status_failures = 0
             self.status.set("Chrome 狀態資料庫已恢復；等待原輪次回報")
         if accepted:
+            # Disable polling before a modal dialog or transition. Failed or
+            # cancelled transitions leave the report for explicit recovery.
             self.remote_status_pending = False
             self.status.set("已收到 Chrome 回報的 AI 狀態")
             self.apply_status_tag(tag, source="chrome")
@@ -865,32 +897,33 @@ class ProjectPanel:
             return
         if not self.marker_text.get().strip():
             return
-        tag = parse_status(self.marker.get())
-        if self.active:
-            try:
-                # Desktop confirmation wins over a racing Chrome report.
-                self.app.ledger.clear_response_channel(self.active)
-            except Exception:
-                self.status.set("清除 Chrome 狀態通道失敗；保留標記，請確認沒有重複回報")
-                return
+        raw = self.marker_text.get()
+        tag = parse_status(raw)
+        # Do not remove the inbox before a durable transition. The GUI thread
+        # serializes manual/remote actions; turn/checkpoint transactions revoke
+        # the competing response channel on successful transition.
         self.remote_status_pending = False
-        self.marker.delete(0, "end")
-        self.apply_status_tag(tag, source="desktop")
+        if self.apply_status_tag(tag, source="desktop"):
+            if self.marker_text.get() == raw:
+                self.marker.delete(0, "end")
 
     def apply_status_tag(self, tag, source="desktop"):
         action = response_action(tag)
         prefix = "Chrome 回報：" if source == "chrome" else ""
         if action == "stop":
-            self.stop()
+            if not self.stop():
+                self.status.set("已停止本機調度，但狀態保存或撤銷失敗；請核對待處理回報，勿重複送出")
+                return False
             self.status.set("已停止：" + prefix + (tag or "無法辨識 AI 狀態"))
             if tag != "COMPLETED":
                 self.alert("任務需要確認", "AI 已要求停止或狀態無法辨識")
             else:
                 self.alert("任務已完成", "已停止監控")
+            return True
         elif action == "monitor":
-            self.start(confirmed_response=True)
+            return self.start(confirmed_response=True)
         else:
-            self.direct_continue()
+            return self.direct_continue()
 
 class App:
     def __init__(self, root, config_path=None, ledger_path=None, agent_path=None):
