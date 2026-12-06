@@ -1,5 +1,5 @@
 import { conversationUrl, handoff, settings, type Browser, type Tab } from "./core.js";
-import { HOST, hello, verifyHello, take, verifyTake, report, verifyReport } from "./native-protocol.js";
+import { HOST, hello, verifyHello, take, verifyTake, report, verifyReport, checkedNativeCall, IncompatibleHost } from "./native-protocol.js";
 import { TurnStore, SETTINGS_KEY, exclusiveLock, type Turn } from "./turn-storage.js";
 declare const chrome: {
   runtime: {id: string; sendNativeMessage(host: string, request: unknown): Promise<unknown>};
@@ -124,14 +124,16 @@ bind("take-handoff", async () => {
   try {
     const request = take(crypto.randomUUID().replace(/-/g, ""), url.value);
     selectTurn(null);
-    const cfg = await store.take(request.url, async () => verifyTake(await nativeCall(request), request));
+    const cfg = await store.take(request.url, async () => verifyTake(await checkedNativeCall(nativeCall, crypto.randomUUID().replace(/-/g, ""), request), request));
     if (!cfg) { reportStatus("此對話沒有有效的桌面交接；可另行載入既有輪次。"); return; }
     url.value = cfg.url;
     message.value = cfg.message;
     selectTurn({url: cfg.url, turn_id: cfg.turn_id});
     reportStatus("已一次性領取；請核對內容，再點複製並開啟。尚未送出。");
-  } catch {
-    reportStatus("交接結果不確定；請回桌面確認，不要自動重試。");
+  } catch (error) {
+    reportStatus(error instanceof IncompatibleHost
+      ? "Host 版本或能力未確認；未送出領取請求。請安裝相符版本並核對桌面。"
+      : "交接結果不確定；請回桌面確認，不要自動重試。");
   }
 });
 bind("report-status", async () => {
@@ -143,7 +145,7 @@ bind("report-status", async () => {
       return;
     }
     const request = report(crypto.randomUUID().replace(/-/g, ""), turn.url, turn.turn_id, marker.value);
-    const result = await store.report(turn, async () => verifyReport(await nativeCall(request), request));
+    const result = await store.report(turn, async () => verifyReport(await checkedNativeCall(nativeCall, crypto.randomUUID().replace(/-/g, ""), request), request));
     selectTurn(null);
     if (result === "stale") {
       reportStatus("輪次已變更；未送出回報。請核對對話、重新載入輪次。");
@@ -154,9 +156,11 @@ bind("report-status", async () => {
       return;
     }
     reportStatus("狀態已回報桌面；請確認 App 已套用，不要重複送出。");
-  } catch {
+  } catch (error) {
     selectTurn(null);
-    reportStatus("狀態回報不確定；請回桌面以人工標記確認，不要自動重試。");
+    reportStatus(error instanceof IncompatibleHost
+      ? "Host 版本或能力未確認；未送出狀態回報。請安裝相符版本並核對桌面。"
+      : "狀態回報不確定；請回桌面以人工標記確認，不要自動重試。");
   }
 });
 async function init() {

@@ -9,7 +9,7 @@ from native_host import (CAPABILITIES, HEADER, HOST_NAME, MAX_FRAME, ProtocolErr
 
 EXT = "a" * 32
 ORIGIN = expected_origin(EXT)
-REQUEST = {"version": 1, "type": "hello", "id": "0123456789abcdef" * 2}
+REQUEST = {"version": 2, "type": "hello", "id": "0123456789abcdef" * 2}
 
 
 def frame(value):
@@ -53,7 +53,7 @@ class TestNativeHost(unittest.TestCase):
             with self.assertRaises(ProtocolError):
                 serve(io.BytesIO(frame(REQUEST)), out, EXT, origin)
             self.assertEqual(out.getvalue(), b"")
-        for change in ({"version": True}, {"version": 2}, {"type": "execute"},
+        for change in ({"version": True}, {"version": 1}, {"version": 3}, {"type": "execute"},
                        {"id": "bad"}, {"payload": "anything"}):
             with self.assertRaises(ProtocolError):
                 handshake({**REQUEST, **change})
@@ -63,7 +63,7 @@ class TestNativeHost(unittest.TestCase):
         serve(io.BytesIO(frame(REQUEST) * 2), out, EXT, ORIGIN)
         out.seek(0)
         self.assertEqual(read_frame(out), {
-            "version": 1, "type": "hello_ack", "id": REQUEST["id"],
+            "version": 2, "type": "hello_ack", "id": REQUEST["id"],
             "host": HOST_NAME, "capabilities": list(CAPABILITIES)})
         self.assertIsNone(read_frame(out))
 

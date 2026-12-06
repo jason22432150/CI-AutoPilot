@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 HOST_NAME = "io.github.jason22432150.ciautopilot"
-PROTOCOL = 1
+PROTOCOL = 2
 MAX_FRAME = 16 * 1024
 ID = re.compile(r"[0-9a-f]{32}")
 EXTENSION_ID = re.compile(r"[a-p]{32}")

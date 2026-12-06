@@ -20,7 +20,7 @@ class TestStatusReport(unittest.TestCase):
         self.db = Ledger(self.path)
         self.cfg = new_project(dict(repo="a/b", ids="1", url="https://chatgpt.com/c/abc"))
         self.key = ("sha", ((10, 1, "success"),))
-        self.take = {"version": 1, "type": "take_handoff", "id": "a" * 32,
+        self.take = {"version": 2, "type": "take_handoff", "id": "a" * 32,
                      "url": self.cfg["url"]}
 
     def _claim_and_take(self):
@@ -34,7 +34,7 @@ class TestStatusReport(unittest.TestCase):
 
     def _report(self, turn_id, marker="[AUTO:WAIT_CI]", url=None):
         return report_status(self.path, {
-            "version": 1, "type": "report_status", "id": "b" * 32,
+            "version": 2, "type": "report_status", "id": "b" * 32,
             "url": url or self.cfg["url"], "turn_id": turn_id, "marker": marker,
         })
 
@@ -185,11 +185,22 @@ class TestStatusReport(unittest.TestCase):
             writer.close()
         self.assertEqual(self.db.peek_status(self.cfg), (True, "WAIT_CI"))
 
+    def test_legacy_status_request_cannot_consume_active_turn(self):
+        turn = self._claim_and_take()
+        request = {"version": 1, "type": "report_status", "id": "b" * 32,
+                   "url": self.cfg["url"], "turn_id": turn, "marker": "[AUTO:WAIT_CI]"}
+        for version in (1, 3, True):
+            with self.subTest(version=version), self.assertRaises(ProtocolError):
+                report_status(self.path, {**request, "version": version})
+        self.assertEqual(self.db.peek_status(self.cfg), (False, None))
+        self.assertTrue(self._report(turn)["accepted"])
+        self.assertEqual(self.db.peek_status(self.cfg), (True, "WAIT_CI"))
+
     def test_malicious_report_schema(self):
         turn_id = self._claim_and_take()
         with self.assertRaises(ProtocolError):
             report_status(self.path, {
-                "version": 1, "type": "report_status", "id": "b" * 32,
+                "version": 2, "type": "report_status", "id": "b" * 32,
                 "url": "https://evil.example/c/abc", "turn_id": turn_id,
                 "marker": "[AUTO:WAIT_CI]",
             })

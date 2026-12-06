@@ -463,7 +463,7 @@ class TestDesktopGUI(unittest.TestCase):
             panel.drain()
             browser.assert_not_called()
         self.assertTrue(self.app.ledger.contains(self.cfg, key))
-        request = {"version": 1, "type": "take_handoff", "id": "a"*32, "url": self.cfg["url"]}
+        request = {"version": 2, "type": "take_handoff", "id": "a"*32, "url": self.cfg["url"]}
         handoff = take_handoff(self.ledger_path, request)["handoff"]
         self.assertEqual(handoff["url"], self.cfg["url"])
         self.assertEqual(handoff["message"], self.cfg["message"])
@@ -482,10 +482,10 @@ class TestDesktopGUI(unittest.TestCase):
         panel.remote_status_pending = True
         panel.set_locked(True)
         handoff = take_handoff(self.ledger_path, {
-            "version": 1, "type": "take_handoff", "id": "a" * 32,
+            "version": 2, "type": "take_handoff", "id": "a" * 32,
             "url": self.cfg["url"]})["handoff"]
         self.assertTrue(report_status(self.ledger_path, {
-            "version": 1, "type": "report_status", "id": "b" * 32,
+            "version": 2, "type": "report_status", "id": "b" * 32,
             "url": self.cfg["url"], "turn_id": handoff["turn_id"],
             "marker": marker})["accepted"])
         return panel

@@ -15,7 +15,7 @@ class TestBrowserHandoff(unittest.TestCase):
         self.db = Ledger(self.path)
         self.cfg = new_project(dict(repo="a/b", ids="1", url="https://chatgpt.com/c/abc"))
         self.key = ("sha", ((10, 1, "success"),))
-        self.request = {"version": 1, "type": "take_handoff", "id": "a"*32,
+        self.request = {"version": 2, "type": "take_handoff", "id": "a"*32,
                         "url": self.cfg["url"]}
 
     def test_claim_and_take_once(self):
@@ -31,6 +31,14 @@ class TestBrowserHandoff(unittest.TestCase):
         self.assertEqual(taken["message"], self.cfg["message"])
         self.assertRegex(taken["turn_id"], r"^[0-9a-f]{32}$")
         self.assertFalse(self.db.claim_guarded(self.cfg,self.key,browser_handoff=True)[0])
+
+    def test_legacy_request_cannot_consume_pending_handoff(self):
+        self.assertTrue(self.db.claim_guarded(self.cfg,self.key,browser_handoff=True)[0])
+        for version in (1, 3, True):
+            with self.subTest(version=version), self.assertRaises(ProtocolError):
+                take_handoff(self.path, {**self.request, "version": version})
+        self.assertIsNotNone(take_handoff(self.path,self.request)["handoff"])
+        self.assertIsNone(take_handoff(self.path,self.request)["handoff"])
 
     def test_stop_and_wait_ci_revoke(self):
         self.assertTrue(self.db.claim_guarded(self.cfg,self.key,browser_handoff=True)[0])

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CI-AutoPilot Web Companion",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "人工確認的 ChatGPT 對話切換、續接文字複製與 AUTO 狀態回報，不擷取回覆或自動送出。",
   "permissions": [
     "storage",

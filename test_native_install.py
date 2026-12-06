@@ -10,7 +10,7 @@ from native_host import HOST_NAME, read_frame, write_frame, expected_origin
 from native_install import install, uninstall, paths
 
 EXT = "a" * 32
-REQ = {"version": 1, "type": "hello", "id": "0123456789abcdef" * 2}
+REQ = {"version": 2, "type": "hello", "id": "0123456789abcdef" * 2}
 
 
 class TestNativeInstall(unittest.TestCase):
