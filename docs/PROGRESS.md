@@ -1,5 +1,5 @@
 # 開發進度
-日期：2026-12-06。規劃基準 M00-T01-R01：文件記錄，不修改執行程式碼。此準備工作不列入 60 項開發驗收。新路線 0/60 完成正式驗收（非既有產品完成度）；M01-T01 開發中（初步審查）。
+日期：2026-12-06。規劃基準 M00-T01-R01：文件記錄，不修改執行程式碼。此準備工作不列入 60 項開發驗收。新路線 0/60 完成正式驗收（非既有產品完成度）；M01-T01 靜態審查報告已完成，等待報告 commit CI；未計入正式驗收。
 ## 基準
 - main: 524052ec323b68e9f469c9dffeea09cd39b79df3，Cross-platform CI #60 / 46254186030 / attempt 1 / success；Desktop packages #46 / 46254186002 / attempt 1 / success。
 - PR #1 feat/native-status-report: 9eac166eb001d99debb7f6362a368d4aed5d7847，未合併；Cross-platform CI #61 / 46260037303 / push / attempt 1 / success，#62 / 46260367989 / pull_request / attempt 1 / success。
@@ -10,5 +10,9 @@
 - 發現 A：popup.ts 26、103–114、119–141，chrome.storage.local 僅一個 activeTurn；領取第二個對話會覆蓋第一個輪次，第一個無法在擴充功能正常回報。應改為每 canonical conversation 獨立記錄，驗證兩個對話及清除行為。人工桌面回填仍為備援。
 - 發現 B：desktop.py 806–818 對資料庫例外直接 return；需驗證持續失敗的可見狀態及安全暫停。ledger.py 129–147 先刪 inbox，desktop.py 其後套用狀態，需測試兩步中斷及人工復原，禁止自動重播。這是待驗證風險，不是已實機重現的錯誤。
 - 限制：使用者手動輸入 marker 並不證明遠端回覆完整；PR 保留人工路線，不可宣稱已完成自動回覆偵測。實機驗收尚未完成。
+## 2026-12-06 M01-T01-R01
+- M00-T01-R01（準備工作）文件 CI 驗證完成：SHA 6ac16e2c4c44458ad46b171886a44b4f74e94c81，Cross-platform CI #63 / 47632478710 / push / attempt 1 / success 3/3；#64 / 47632519505 / pull_request #2 / attempt 1 / success 3/3。PR #2 仍未合併。
+- M01-T01 靜態審查詳見 [PR-1-REVIEW.md](PR-1-REVIEW.md)，記錄 5 項問題/測試缺口；未執行新測試或修改程式。PR #1 不建議目前合併。
+- 本次報告 commit CI 待確認，不沿用 #63/#64 作為新 commit 驗證。
 ## 下一步
-M01-T01-R01 深入審查 PR #1 剩餘變更與失敗路徑，記錄正式結果；M01-T02 建立針對性測試；必要修正後驗證對應 CI。不可僅因既有 CI 綠燈直接合併。
+先驗證 M01-T01-R01 對應 CI，再計入 M01-T01 審查任務。M01-T02-R01 建立針對 F01–F05 的 regression 測試，M01-T03 修正，M01-T04 實機驗收。
