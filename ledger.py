@@ -127,18 +127,38 @@ class Ledger:
         finally:
             db.close()
 
-    def resume_wait_ci(self, config):
-        """Consume a pending response confirmation exactly once locally."""
+    def resume_wait_ci(self, config, *, expected_turn=_UNCHECKED_TURN):
+        """Consume one pending response, optionally requiring its exact identity."""
         db = self.connect()
         try:
             with db:
                 db.execute("BEGIN IMMEDIATE")
+                if expected_turn is not _UNCHECKED_TURN:
+                    pending, current_turn = self._response_turn(db, config)
+                    if not pending or current_turn != expected_turn:
+                        return False
                 result = db.execute("""UPDATE checkpoints SET phase='monitoring',
                     updated_at=CURRENT_TIMESTAMP WHERE binding=? AND phase='awaiting_response'""",
                     (binding(config),))
                 if result.rowcount == 1:
                     self._clear_response_channel(db, binding(config))
                 return result.rowcount == 1
+        finally:
+            db.close()
+
+    def stop_response(self, config, phase, *, expected_turn):
+        """Stop only the response turn that produced the supplied marker."""
+        if phase not in {"stopped", "paused"}:
+            raise ValueError("Invalid response stop phase")
+        db = self.connect()
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                pending, current_turn = self._response_turn(db, config)
+                if not pending or current_turn != expected_turn:
+                    return False
+                self._checkpoint(db, config, phase)
+                return True
         finally:
             db.close()
 
@@ -156,20 +176,24 @@ class Ledger:
             JOIN checkpoints c ON s.binding=c.binding
             WHERE s.binding=? AND c.phase='awaiting_response'""", (key,)).fetchone()
 
-    def peek_status(self, config, *, nonblocking=False):
-        """Read a pending report without removing it.
-
-        The report remains durable until an explicit checkpoint transition
-        or next-turn claim clears the response channel in its transaction.
-        """
+    def peek_status_record(self, config, *, nonblocking=False):
+        """Read the tag and its exact turn identity without consuming either."""
         db = (sqlite3.connect(Path(self.path).resolve().as_uri() + "?mode=rw",
                               uri=True, timeout=0)
               if nonblocking else self.connect())
         try:
-            row = self._pending_status(db, binding(config))
-            return (True, row[0]) if row is not None else (False, None)
+            row = db.execute("""SELECT s.tag,s.turn_id FROM status_inbox s
+                JOIN checkpoints c ON s.binding=c.binding
+                WHERE s.binding=? AND c.phase='awaiting_response'""",
+                (binding(config),)).fetchone()
+            return (True, row[0], row[1]) if row is not None else (False, None, None)
         finally:
             db.close()
+
+    def peek_status(self, config, *, nonblocking=False):
+        """Backward-compatible tag-only view of a pending report."""
+        accepted, tag, _ = self.peek_status_record(config, nonblocking=nonblocking)
+        return accepted, tag
 
     def consume_status(self, config, *, nonblocking=False):
         """Atomically take one Chrome-reported AUTO tag for this binding.

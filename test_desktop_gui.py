@@ -702,6 +702,57 @@ class TestDesktopGUI(unittest.TestCase):
                 self.assertEqual(self.app.ledger.peek_status(self.cfg), (False, None))
                 self.assertIn(tag, panel.status.get())
 
+    def test_remote_wait_ci_rejects_replaced_turn_after_peek(self):
+        panel = self._pending_chrome_status("[AUTO:WAIT_CI]")
+        ledger = self.app.ledger
+        original = ledger.peek_status_record
+        def competing_read(*args, **kwargs):
+            record = original(*args, **kwargs)
+            if record[0]:
+                self.assertTrue(ledger.claim_direct(self.cfg, expected_turn=record[2])[0])
+            return record
+        with patch.object(ledger, "peek_status_record", side_effect=competing_read), patch(
+                "desktop.threading.Thread") as thread:
+            panel.poll_remote_status()
+            thread.assert_not_called()
+        self.assertEqual(ledger.load_checkpoint(self.cfg), "awaiting_response")
+        self.assertNotEqual(ledger.response_turn(self.cfg)[1], None)
+        self.assertIn("輪次已變更", panel.status.get())
+
+    def test_remote_continue_rejects_replaced_turn_after_peek(self):
+        panel = self._pending_chrome_status("[AUTO:CONTINUE]")
+        ledger = self.app.ledger
+        original = ledger.peek_status_record
+        def competing_read(*args, **kwargs):
+            record = original(*args, **kwargs)
+            if record[0]:
+                self.assertTrue(ledger.claim_direct(self.cfg, expected_turn=record[2])[0])
+            return record
+        with patch.object(ledger, "peek_status_record", side_effect=competing_read), patch(
+                "desktop.messagebox.askyesno") as ask, patch(
+                "desktop.webbrowser.open") as browser:
+            panel.poll_remote_status()
+            ask.assert_not_called()
+            browser.assert_not_called()
+        self.assertEqual(ledger.load_checkpoint(self.cfg), "awaiting_response")
+        self.assertIn("輪次已變更", panel.status.get())
+
+    def test_remote_stop_rejects_replaced_turn_after_peek(self):
+        panel = self._pending_chrome_status("[AUTO:COMPLETED]")
+        ledger = self.app.ledger
+        original = ledger.peek_status_record
+        def competing_read(*args, **kwargs):
+            record = original(*args, **kwargs)
+            if record[0]:
+                self.assertTrue(ledger.claim_direct(self.cfg, expected_turn=record[2])[0])
+            return record
+        with patch.object(ledger, "peek_status_record", side_effect=competing_read), patch.object(
+                panel, "alert") as alert:
+            panel.poll_remote_status()
+            alert.assert_not_called()
+        self.assertEqual(ledger.load_checkpoint(self.cfg), "awaiting_response")
+        self.assertIn("輪次已變更", panel.status.get())
+
     def test_remote_stop_failure_does_not_announce_completion(self):
         panel = self._pending_chrome_status("[AUTO:COMPLETED]")
         with patch.object(self.app.ledger, "checkpoint",

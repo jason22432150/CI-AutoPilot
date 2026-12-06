@@ -512,7 +512,7 @@ class ProjectPanel:
         except Exception as exc:
             messagebox.showerror("重設失敗", str(exc))
 
-    def start(self, confirmed_response=False):
+    def start(self, confirmed_response=False, expected_turn=None, *, require_turn=False):
         # Response outcome: True=committed, False=definitively stale,
         # None=cancelled or failed/uncertain; retain input in the latter case.
         if self.active and self.active.get("_mode") == "agent":
@@ -532,6 +532,12 @@ class ProjectPanel:
             if confirmed_response and phase != "awaiting_response":
                 self.status.set("沒有等待確認的 AI 回覆；未套用 WAIT_CI")
                 return False
+            if confirmed_response:
+                pending, current_turn = self.app.ledger.response_turn(cfg)
+                if not pending or (require_turn and current_turn != expected_turn):
+                    self.status.set(STALE_RESPONSE + "；未套用 WAIT_CI")
+                    return False
+                expected_turn = current_turn
             if not confirmed_response and phase == "awaiting_response":
                 self.status.set("尚未確認上次 AI 回覆；請先輸入狀態標記，或明確停止任務")
                 return
@@ -541,7 +547,7 @@ class ProjectPanel:
                 self.status.set(reason + "；請檢查任務後重設計數或調整上限")
                 return
             self.app.save()
-            if confirmed_response and not self.app.ledger.resume_wait_ci(cfg):
+            if confirmed_response and not self.app.ledger.resume_wait_ci(cfg, expected_turn=expected_turn):
                 self.status.set("AI 回覆確認狀態已變更；未套用 WAIT_CI")
                 return
         except Exception as exc:
@@ -810,7 +816,7 @@ class ProjectPanel:
             self.status.set("已記錄續接，但剪貼簿或瀏覽器操作失敗；請手動確認，不要重複領取")
         self.app.refresh_tab(self)
 
-    def direct_continue(self):
+    def direct_continue(self, expected_turn=None, *, require_turn=False):
         """User-confirmed continuation of the same Web conversation, without CI."""
         if self.discovering or self.app.update_pending:
             self.status.set("正在查詢或準備更新；請稍後確認 AI 狀態")
@@ -825,10 +831,11 @@ class ProjectPanel:
             if self.app.ledger.load_checkpoint(cfg) != "awaiting_response":
                 self.status.set("沒有等待確認的 AI 回覆；不會直接續接")
                 return False
-            pending, expected_turn = self.app.ledger.response_turn(cfg)
-            if not pending:
+            pending, current_turn = self.app.ledger.response_turn(cfg)
+            if not pending or (require_turn and current_turn != expected_turn):
                 self.status.set(STALE_RESPONSE)
                 return False
+            expected_turn = current_turn
             if binding_conflict([p.active for p in self.app.panels if p is not self and p.active], cfg):
                 raise ValueError("其他執行中的專案已使用相同 Repository/Branch 或對話")
             if not messagebox.askyesno("確認直接續接",
@@ -867,7 +874,7 @@ class ProjectPanel:
             return
         self.remote_status_due = now + REMOTE_STATUS_INTERVAL
         try:
-            accepted, tag = self.app.ledger.peek_status(self.active, nonblocking=True)
+            accepted, tag, turn_id = self.app.ledger.peek_status_record(self.active, nonblocking=True)
         except Exception as exc:
             self.remote_status_failures += 1
             code = getattr(exc, "sqlite_errorcode", None)
@@ -902,7 +909,7 @@ class ProjectPanel:
             self.response_applying = True
             self.sync_marker_button()
             try:
-                outcome = self.apply_status_tag(tag, source="chrome")
+                outcome = self.apply_status_tag(tag, source="chrome", expected_turn=turn_id, require_turn=True)
                 # An existing manual draft belongs to the preceding turn.
                 # Never carry it forward after a successful remote transition.
                 if outcome is True and self.marker_text.get() == raw:
@@ -937,11 +944,22 @@ class ProjectPanel:
             self.response_applying = False
             self.sync_marker_button()
 
-    def apply_status_tag(self, tag, source="desktop"):
+    def apply_status_tag(self, tag, source="desktop", expected_turn=None, *, require_turn=False):
         action = response_action(tag)
         prefix = "Chrome 回報：" if source == "chrome" else ""
         if action == "stop":
-            if not self.stop():
+            if require_turn:
+                try:
+                    committed = self.app.ledger.stop_response(
+                        self.active, "stopped", expected_turn=expected_turn)
+                except Exception:
+                    self.status.set("停止狀態保存失敗；原輪次未確認，請核對待處理回報")
+                    return None
+                if not committed:
+                    self.status.set(STALE_RESPONSE + "；未停止目前任務")
+                    return False
+                self.stop(record=False)
+            elif not self.stop():
                 self.status.set("已停止本機調度，但狀態保存或撤銷失敗；請核對待處理回報，勿重複送出")
                 return None
             self.status.set("已停止：" + prefix + (tag or "無法辨識 AI 狀態"))
@@ -951,9 +969,9 @@ class ProjectPanel:
                 self.alert("任務已完成", "已停止監控")
             return True
         elif action == "monitor":
-            return self.start(confirmed_response=True)
+            return self.start(confirmed_response=True, expected_turn=expected_turn, require_turn=require_turn)
         else:
-            return self.direct_continue()
+            return self.direct_continue(expected_turn=expected_turn, require_turn=require_turn)
 
 class App:
     def __init__(self, root, config_path=None, ledger_path=None, agent_path=None):

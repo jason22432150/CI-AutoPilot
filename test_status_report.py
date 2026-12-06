@@ -227,6 +227,28 @@ class TestStatusReport(unittest.TestCase):
         self.assertFalse(self.db.claim_direct(self.cfg, expected_turn=None)[0])
         self.assertEqual(self.db.budget(self.cfg)[:2], (1, 0))
 
+    def test_wait_ci_rejects_report_from_replaced_turn(self):
+        old_turn = self._claim_and_take()
+        self.assertTrue(self._report(old_turn, "[AUTO:WAIT_CI]")["accepted"])
+        self.assertTrue(self.db.claim_direct(self.cfg, expected_turn=old_turn)[0])
+        new_pending, new_turn = self.db.response_turn(self.cfg)
+        self.assertTrue(new_pending)
+        self.assertNotEqual(old_turn, new_turn)
+        self.assertFalse(self.db.resume_wait_ci(self.cfg, expected_turn=old_turn))
+        self.assertEqual(self.db.load_checkpoint(self.cfg), "awaiting_response")
+        self.assertEqual(self.db.response_turn(self.cfg), (True, new_turn))
+
+    def test_stop_rejects_report_from_replaced_turn(self):
+        old_turn = self._claim_and_take()
+        self.assertTrue(self._report(old_turn, "[AUTO:COMPLETED]")["accepted"])
+        self.assertTrue(self.db.claim_direct(self.cfg, expected_turn=old_turn)[0])
+        new_pending, new_turn = self.db.response_turn(self.cfg)
+        self.assertTrue(new_pending)
+        self.assertNotEqual(old_turn, new_turn)
+        self.assertFalse(self.db.stop_response(self.cfg, "stopped", expected_turn=old_turn))
+        self.assertEqual(self.db.load_checkpoint(self.cfg), "awaiting_response")
+        self.assertEqual(self.db.response_turn(self.cfg), (True, new_turn))
+
     def test_malicious_report_schema(self):
         turn_id = self._claim_and_take()
         with self.assertRaises(ProtocolError):
