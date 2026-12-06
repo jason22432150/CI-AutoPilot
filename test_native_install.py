@@ -6,6 +6,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+import native_install
 from native_host import HOST_NAME, read_frame, write_frame, expected_origin
 from native_install import install, uninstall, paths
 
@@ -131,3 +133,87 @@ class TestNativeInstall(unittest.TestCase):
                              input=data.getvalue(), capture_output=True, timeout=10)
         self.assertNotEqual(bad.returncode, 0)
         self.assertEqual(bad.stdout, b"")
+
+
+    def test_install_rolls_back_private_files_if_manifest_write_fails(self):
+        original_write = native_install.write_new
+
+        def fail_manifest(path, content, mode=0o600):
+            if Path(path) == self.manifest:
+                raise OSError("simulated manifest write failure")
+            return original_write(path, content, mode)
+
+        with patch("native_install.write_new", side_effect=fail_manifest):
+            with self.assertRaises(OSError):
+                install(self.home, EXT)
+
+        self.assertFalse(self.manifest.exists())
+        self.assertFalse(self.private.exists())
+        self.assertFalse((self.private / "launch").exists())
+        self.assertFalse((self.private / "native_host.py").exists())
+
+    def test_install_refuses_symlink_application_support_directory(self):
+        library = self.home / "Library"
+        library.mkdir()
+        elsewhere = self.home / "elsewhere"
+        elsewhere.mkdir()
+        (library / "Application Support").symlink_to(
+            elsewhere, target_is_directory=True)
+
+        with self.assertRaises(ValueError):
+            install(self.home, EXT)
+
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        self.assertFalse(self.private.exists())
+
+    def test_uninstall_refuses_symlink_manifest(self):
+        install(self.home, EXT)
+        target = self.home / "unrelated-registration"
+        target.write_text("keep")
+        self.manifest.unlink()
+        self.manifest.symlink_to(target)
+
+        with self.assertRaises(ValueError):
+            uninstall(self.home, EXT)
+
+        self.assertEqual(target.read_text(), "keep")
+        self.assertTrue(self.private.is_dir())
+        self.assertTrue((self.private / "launch").is_file())
+
+    def test_uninstall_refuses_symlink_host_files(self):
+        for name in ("launch", "native_host.py"):
+            with self.subTest(name=name):
+                install(self.home, EXT)
+                host_file = self.private / name
+                target = self.home / ("outside-" + name)
+                target.write_text("keep")
+                host_file.unlink()
+                host_file.symlink_to(target)
+
+                with self.assertRaises(ValueError):
+                    uninstall(self.home, EXT)
+
+                self.assertEqual(target.read_text(), "keep")
+                self.assertTrue(self.manifest.is_file())
+                self.assertTrue(self.private.is_dir())
+
+                host_file.unlink()
+                target.unlink()
+                uninstall(self.home, EXT)
+
+    def test_uninstall_refuses_symlink_private_directory(self):
+        install(self.home, EXT)
+        elsewhere = self.home / "outside-host"
+        elsewhere.mkdir()
+        for name in ("launch", "native_host.py"):
+            (elsewhere / name).write_text("keep")
+        self.private.rmdir()
+        self.private.symlink_to(elsewhere, target_is_directory=True)
+
+        with self.assertRaises(ValueError):
+            uninstall(self.home, EXT)
+
+        self.assertTrue(self.manifest.is_file())
+        self.assertEqual(sorted(p.name for p in elsewhere.iterdir()),
+                         ["launch", "native_host.py"])
+        self.assertEqual((elsewhere / "launch").read_text(), "keep")
