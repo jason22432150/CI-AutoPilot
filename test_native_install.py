@@ -185,6 +185,7 @@ class TestNativeInstall(unittest.TestCase):
             with self.subTest(name=name):
                 install(self.home, EXT)
                 host_file = self.private / name
+                original = host_file.read_bytes()
                 target = self.home / ("outside-" + name)
                 target.write_text("keep")
                 host_file.unlink()
@@ -198,6 +199,7 @@ class TestNativeInstall(unittest.TestCase):
                 self.assertTrue(self.private.is_dir())
 
                 host_file.unlink()
+                host_file.write_bytes(original)
                 target.unlink()
                 uninstall(self.home, EXT)
 
@@ -207,7 +209,8 @@ class TestNativeInstall(unittest.TestCase):
         elsewhere.mkdir()
         for name in ("launch", "native_host.py"):
             (elsewhere / name).write_text("keep")
-        self.private.rmdir()
+        original = self.home / "original-host"
+        self.private.rename(original)
         self.private.symlink_to(elsewhere, target_is_directory=True)
 
         with self.assertRaises(ValueError):
@@ -217,3 +220,5 @@ class TestNativeInstall(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in elsewhere.iterdir()),
                          ["launch", "native_host.py"])
         self.assertEqual((elsewhere / "launch").read_text(), "keep")
+        self.assertTrue((original / "launch").is_file())
+        self.assertTrue((original / "native_host.py").is_file())
