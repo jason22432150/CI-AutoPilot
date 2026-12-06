@@ -1,5 +1,6 @@
 """Real Tk widgets with temporary local data; no network or browser side effects."""
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -466,6 +467,102 @@ class TestDesktopGUI(unittest.TestCase):
         self.assertIsNone(take_handoff(self.ledger_path, request)["handoff"])
         panel.stop()
         self.assertFalse(self.errors)
+
+    def _pending_chrome_status(self):
+        from native_host import report_status, take_handoff
+        panel = self.app.panels[0]
+        self.assertTrue(self.app.ledger.claim_guarded(
+            self.cfg, ("sha", ((101, 1, "success"),)), browser_handoff=True)[0])
+        panel.active = panel.config()
+        panel.browser_handoff = True
+        panel.remote_status_pending = True
+        panel.set_locked(True)
+        handoff = take_handoff(self.ledger_path, {
+            "version": 1, "type": "take_handoff", "id": "a" * 32,
+            "url": self.cfg["url"]})["handoff"]
+        self.assertTrue(report_status(self.ledger_path, {
+            "version": 1, "type": "report_status", "id": "b" * 32,
+            "url": self.cfg["url"], "turn_id": handoff["turn_id"],
+            "marker": "[AUTO:WAIT_CI]"})["accepted"])
+        return panel
+
+    def test_remote_status_idle_does_not_poll(self):
+        panel = self.app.panels[0]
+        panel.active = panel.config()
+        with patch.object(self.app.ledger, "consume_status") as consume:
+            panel.poll_remote_status()
+            consume.assert_not_called()
+
+    def test_remote_status_busy_then_recovers(self):
+        panel = self._pending_chrome_status()
+        writer = sqlite3.connect(self.ledger_path)
+        try:
+            writer.execute("BEGIN IMMEDIATE")
+            panel.poll_remote_status()
+            self.assertEqual(panel.remote_status_failures, 1)
+            self.assertIn("暫時鎖定", panel.status.get())
+            self.assertTrue(panel.remote_status_pending)
+        finally:
+            writer.rollback()
+            writer.close()
+        panel.remote_status_due = 0
+        with patch.object(panel, "apply_status_tag") as apply:
+            panel.poll_remote_status()
+            apply.assert_called_once_with("WAIT_CI", source="chrome")
+            self.assertEqual(panel.remote_status_failures, 0)
+            self.assertFalse(panel.remote_status_pending)
+            panel.poll_remote_status()
+            apply.assert_called_once()
+        self.assertFalse(self.errors)
+
+    def test_remote_status_persistent_busy_pauses_without_database_writes(self):
+        panel = self._pending_chrome_status()
+        generation = panel.generation
+        writer = sqlite3.connect(self.ledger_path)
+        try:
+            writer.execute("BEGIN IMMEDIATE")
+            with patch.object(self.app.ledger, "checkpoint") as checkpoint, patch.object(
+                    self.app.ledger, "revoke_browser") as revoke, patch.object(
+                    panel, "apply_status_tag") as apply:
+                for _ in range(3):
+                    panel.remote_status_due = 0
+                    panel.poll_remote_status()
+                checkpoint.assert_not_called()
+                revoke.assert_not_called()
+                apply.assert_not_called()
+            self.assertIsNone(panel.active)
+            self.assertFalse(panel.remote_status_pending)
+            self.assertGreater(panel.generation, generation)
+            self.assertIn("已安全暫停", panel.status.get())
+            self.assertIn("勿重複", panel.log.get("1.0", "end"))
+        finally:
+            writer.rollback()
+            writer.close()
+        self.assertEqual(self.app.ledger.load_checkpoint(self.cfg), "awaiting_response")
+        self.assertEqual(self.app.ledger.consume_status(self.cfg), (True, "WAIT_CI"))
+        self.assertFalse(self.errors)
+
+    def test_remote_status_nonbusy_error_pauses_without_leaking_exception(self):
+        panel = self._pending_chrome_status()
+        with patch.object(self.app.ledger, "consume_status",
+                          side_effect=sqlite3.DatabaseError("private path")):
+            panel.poll_remote_status()
+        self.assertIsNone(panel.active)
+        self.assertIn("資料庫讀取或交易失敗", panel.status.get())
+        self.assertNotIn("private path", panel.log.get("1.0", "end"))
+        self.assertEqual(self.app.ledger.consume_status(self.cfg), (True, "WAIT_CI"))
+
+    def test_manual_marker_is_retained_if_channel_clear_fails(self):
+        panel = self._pending_chrome_status()
+        panel.marker.insert(0, "[AUTO:WAIT_CI]")
+        with patch.object(self.app.ledger, "clear_response_channel",
+                          side_effect=sqlite3.OperationalError("busy")), patch.object(
+                              panel, "apply_status_tag") as apply:
+            panel.apply_marker()
+            apply.assert_not_called()
+        self.assertEqual(panel.marker_text.get(), "[AUTO:WAIT_CI]")
+        self.assertTrue(panel.remote_status_pending)
+        self.assertIn("保留標記", panel.status.get())
 
     def test_ready_auto_open_is_opt_in_navigation_only(self):
         panel = self.app.panels[0]

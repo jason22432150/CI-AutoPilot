@@ -4,6 +4,7 @@ from contextlib import ExitStack
 import sys
 import sqlite3
 import threading
+import time
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
@@ -29,6 +30,8 @@ from timing import response_action
 from projects import FIELDS, load_projects, save_projects, new_project, binding_conflict, limits, monitor_options
 
 CONFIG = Path.home() / ".ci-autopilot.json"
+REMOTE_STATUS_INTERVAL = 1.0
+REMOTE_STATUS_BUSY_LIMIT = 3
 
 class ActionButton(ttk.Button):
     """Keep disabled state visible even on native themes ignoring color maps."""
@@ -53,6 +56,9 @@ class ProjectPanel:
         self.ready = False
         self.ready_key = None
         self.browser_handoff = False
+        self.remote_status_pending = False
+        self.remote_status_failures = 0
+        self.remote_status_due = 0.0
         self.auto_opened_key = None
         self.auto_open = tk.BooleanVar(value=False)
         self.active = None
@@ -655,7 +661,7 @@ class ProjectPanel:
         except Exception:
             self.status.set("CI 已就緒；瀏覽器開啟失敗，請手動確認續接")
 
-    def stop(self, record=True, phase="stopped", agent_finished=False):
+    def stop(self, record=True, phase="stopped", agent_finished=False, *, preserve_response=False):
         if self.active and self.active.get("_mode") == "agent" and not agent_finished:
             if self.cancel:
                 self.cancel.set()
@@ -664,6 +670,10 @@ class ProjectPanel:
         if self.active and self.active.get("_mode") == "agent":
             record = False
         error = None
+        if preserve_response:
+            # Local fail-closed stop after a ledger read failure. Do not write
+            # or revoke anything in a possibly unavailable database.
+            record = False
         if record:
             try:
                 if self.active:
@@ -677,7 +687,7 @@ class ProjectPanel:
                 pass
             except Exception as exc:
                 error = str(exc)
-        if self.browser_handoff and self.active:
+        if self.browser_handoff and self.active and not preserve_response:
             try:
                 self.app.ledger.revoke_browser(self.active)
             except Exception:
@@ -690,8 +700,11 @@ class ProjectPanel:
         self.ready = False
         self.ready_key = None
         self.browser_handoff = False
+        self.remote_status_pending = False
+        self.remote_status_failures = 0
+        self.remote_status_due = 0.0
         self.auto_opened_key = None
-        if record:
+        if record or preserve_response:
             self.auto_open.set(False)
         self.active = None
         self.last_log = None
@@ -743,6 +756,9 @@ class ProjectPanel:
             return
         self.ready_key = None
         if self.browser_handoff:
+            self.remote_status_pending = True
+            self.remote_status_failures = 0
+            self.remote_status_due = 0.0
             self.status.set(info + "；Chrome 交接已核准，請在擴充功能領取（3 分鐘內）")
             self.app.refresh_tab(self)
         else:
@@ -804,16 +820,43 @@ class ProjectPanel:
         self.open_manual_handoff(info)
 
     def poll_remote_status(self):
-        """Apply one Chrome-reported AUTO tag; never treat handoff ACK as completion."""
-        if not self.active or self.active.get("_mode") == "agent":
+        """Poll only an explicitly claimed Chrome handoff, with bounded lock retries."""
+        if (not self.active or self.active.get("_mode") == "agent"
+                or not self.remote_status_pending):
             return
+        now = time.monotonic()
+        if now < self.remote_status_due:
+            return
+        self.remote_status_due = now + REMOTE_STATUS_INTERVAL
         try:
-            if self.app.ledger.load_checkpoint(self.active) != "awaiting_response":
+            accepted, tag = self.app.ledger.consume_status(self.active, nonblocking=True)
+        except Exception as exc:
+            self.remote_status_failures += 1
+            code = getattr(exc, "sqlite_errorcode", None)
+            busy = (isinstance(exc, sqlite3.Error) and isinstance(code, int)
+                    and (code & 0xff) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED))
+            if busy and self.remote_status_failures < REMOTE_STATUS_BUSY_LIMIT:
+                self.status.set(f"Chrome 狀態資料庫暫時鎖定；重試 "
+                                f"{self.remote_status_failures}/{REMOTE_STATUS_BUSY_LIMIT}")
                 return
-            accepted, tag = self.app.ledger.consume_status(self.active)
-        except Exception:
+            # Invalidate queued worker events and stop local dispatch without
+            # pretending a failed database write revoked the remote channel.
+            self.stop(record=False, preserve_response=True)
+            reason = "資料庫持續鎖定" if busy else "資料庫讀取或交易失敗"
+            message = ("已安全暫停本機調度：" + reason +
+                       "；原輪次及回報狀態未確認，請回原對話與桌面核對；勿重複領取或送出")
+            self.status.set(message)
+            self.log.configure(state="normal")
+            self.log.insert("end", message + "\n")
+            self.log.see("end")
+            self.log.configure(state="disabled")
+            self.alert("Chrome 狀態回報暫停", "請人工核對原輪次及本機資料庫")
             return
+        if self.remote_status_failures:
+            self.remote_status_failures = 0
+            self.status.set("Chrome 狀態資料庫已恢復；等待原輪次回報")
         if accepted:
+            self.remote_status_pending = False
             self.status.set("已收到 Chrome 回報的 AI 狀態")
             self.apply_status_tag(tag, source="chrome")
 
@@ -823,14 +866,15 @@ class ProjectPanel:
         if not self.marker_text.get().strip():
             return
         tag = parse_status(self.marker.get())
-        self.marker.delete(0, "end")
         if self.active:
             try:
                 # Desktop confirmation wins over a racing Chrome report.
                 self.app.ledger.clear_response_channel(self.active)
             except Exception:
-                self.status.set("清除 Chrome 狀態通道失敗；請確認沒有重複回報")
+                self.status.set("清除 Chrome 狀態通道失敗；保留標記，請確認沒有重複回報")
                 return
+        self.remote_status_pending = False
+        self.marker.delete(0, "end")
         self.apply_status_tag(tag, source="desktop")
 
     def apply_status_tag(self, tag, source="desktop"):

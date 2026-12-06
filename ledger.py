@@ -5,6 +5,7 @@ import sqlite3
 import time
 from native_host import HANDOFF_TTL, STATUS_TTL, canonical_url, handoff_payload
 from urllib.parse import urlsplit
+from pathlib import Path
 from projects import limits, monitor_options
 from autopilot import normalize_repo, parse_workflow_ids
 
@@ -126,20 +127,32 @@ class Ledger:
         finally:
             db.close()
 
-    def consume_status(self, config):
+    @staticmethod
+    def _pending_status(db, key):
+        return db.execute("""SELECT s.tag FROM status_inbox s
+            JOIN checkpoints c ON s.binding=c.binding
+            WHERE s.binding=? AND c.phase='awaiting_response'""", (key,)).fetchone()
+
+    def consume_status(self, config, *, nonblocking=False):
         """Atomically take one Chrome-reported AUTO tag for this binding.
 
         Returns (True, tag) once. tag may be None for an unparseable marker
         (desktop must fail-closed). Returns (False, None) when empty.
+        Nonblocking GUI polling opens only the existing ledger, skips schema
+        creation, and never waits for a SQLite busy lock. Errors propagate.
         """
-        db = self.connect()
+        key = binding(config)
+        db = (sqlite3.connect(Path(self.path).resolve().as_uri() + "?mode=rw",
+                              uri=True, timeout=0)
+              if nonblocking else self.connect())
         try:
+            # Idle polls must not repeatedly request a write lock. Recheck
+            # under the transaction before deleting any pending status.
+            if nonblocking and self._pending_status(db, key) is None:
+                return False, None
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                key = binding(config)
-                row = db.execute("""SELECT s.tag FROM status_inbox s
-                    JOIN checkpoints c ON s.binding=c.binding
-                    WHERE s.binding=? AND c.phase='awaiting_response'""", (key,)).fetchone()
+                row = self._pending_status(db, key)
                 if not row:
                     return False, None
                 db.execute("DELETE FROM status_inbox WHERE binding=?", (key,))

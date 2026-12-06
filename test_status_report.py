@@ -1,4 +1,5 @@
 """Correlated Chrome → desktop AUTO status reports (fixture only)."""
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -119,6 +120,37 @@ class TestStatusReport(unittest.TestCase):
         self.assertFalse(self._report(old, "[AUTO:COMPLETED]")["accepted"])
         self.assertTrue(self._report(new["turn_id"], "[AUTO:BLOCKED]")["accepted"])
         self.assertEqual(self.db.consume_status(self.cfg), (True, "BLOCKED"))
+
+    def test_nonblocking_poll_preserves_inbox_on_lock(self):
+        turn = self._claim_and_take()
+        self.assertTrue(self._report(turn)["accepted"])
+        writer = sqlite3.connect(self.path)
+        try:
+            writer.execute("BEGIN IMMEDIATE")
+            with self.assertRaises(sqlite3.OperationalError) as error:
+                self.db.consume_status(self.cfg, nonblocking=True)
+            self.assertEqual(error.exception.sqlite_errorcode & 0xff, sqlite3.SQLITE_BUSY)
+        finally:
+            writer.rollback()
+            writer.close()
+        self.assertEqual(self.db.consume_status(self.cfg, nonblocking=True), (True, "WAIT_CI"))
+        self.assertEqual(self.db.consume_status(self.cfg, nonblocking=True), (False, None))
+
+    def test_idle_nonblocking_poll_does_not_request_write_lock(self):
+        self._claim_and_take()
+        writer = sqlite3.connect(self.path)
+        try:
+            writer.execute("BEGIN IMMEDIATE")
+            self.assertEqual(self.db.consume_status(self.cfg, nonblocking=True), (False, None))
+        finally:
+            writer.rollback()
+            writer.close()
+
+    def test_nonblocking_poll_does_not_create_missing_ledger(self):
+        missing = Path(self.tmp.name) / "absent.sqlite"
+        with self.assertRaises(sqlite3.OperationalError):
+            Ledger(missing).consume_status(self.cfg, nonblocking=True)
+        self.assertFalse(missing.exists())
 
     def test_malicious_report_schema(self):
         turn_id = self._claim_and_take()
