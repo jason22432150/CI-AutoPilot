@@ -512,7 +512,12 @@ class TestDesktopGUI(unittest.TestCase):
         panel.remote_status_due = 0
         with patch.object(panel, "apply_status_tag") as apply:
             panel.poll_remote_status()
-            apply.assert_called_once_with("WAIT_CI", source="chrome")
+            apply.assert_called_once()
+            args, kwargs = apply.call_args
+            self.assertEqual(args, ("WAIT_CI",))
+            self.assertEqual(kwargs["source"], "chrome")
+            self.assertTrue(kwargs["require_turn"])
+            self.assertRegex(kwargs["expected_turn"], r"^[0-9a-f]{32}$")
             self.assertEqual(panel.remote_status_failures, 0)
             self.assertFalse(panel.remote_status_pending)
             panel.poll_remote_status()
@@ -548,7 +553,7 @@ class TestDesktopGUI(unittest.TestCase):
 
     def test_remote_status_nonbusy_error_pauses_without_leaking_exception(self):
         panel = self._pending_chrome_status()
-        with patch.object(self.app.ledger, "peek_status",
+        with patch.object(self.app.ledger, "peek_status_record",
                           side_effect=sqlite3.DatabaseError("private path")):
             panel.poll_remote_status()
         self.assertIsNone(panel.active)
@@ -755,12 +760,12 @@ class TestDesktopGUI(unittest.TestCase):
 
     def test_remote_stop_failure_does_not_announce_completion(self):
         panel = self._pending_chrome_status("[AUTO:COMPLETED]")
-        with patch.object(self.app.ledger, "checkpoint",
+        with patch.object(self.app.ledger, "stop_response",
                           side_effect=sqlite3.OperationalError("busy")), patch.object(
                               panel, "alert") as alert:
             panel.poll_remote_status()
             alert.assert_not_called()
-        self.assertIn("保存或撤銷失敗", panel.status.get())
+        self.assertIn("停止狀態保存失敗", panel.status.get())
         self.assertEqual(self.app.ledger.peek_status(self.cfg), (True, "COMPLETED"))
         self.assertIsNone(panel.active)
 

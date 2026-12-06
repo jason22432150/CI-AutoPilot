@@ -535,6 +535,8 @@ class ProjectPanel:
             if confirmed_response:
                 pending, current_turn = self.app.ledger.response_turn(cfg)
                 if not pending or (require_turn and current_turn != expected_turn):
+                    if require_turn:
+                        self.stop(record=False, preserve_response=True)
                     self.status.set(STALE_RESPONSE + "；未套用 WAIT_CI")
                     return False
                 expected_turn = current_turn
@@ -548,7 +550,9 @@ class ProjectPanel:
                 return
             self.app.save()
             if confirmed_response and not self.app.ledger.resume_wait_ci(cfg, expected_turn=expected_turn):
-                self.status.set("AI 回覆確認狀態已變更；未套用 WAIT_CI")
+                if require_turn:
+                    self.stop(record=False, preserve_response=True)
+                self.status.set(STALE_RESPONSE + "；未套用 WAIT_CI")
                 return
         except Exception as exc:
             messagebox.showerror("設定錯誤", str(exc))
@@ -833,6 +837,8 @@ class ProjectPanel:
                 return False
             pending, current_turn = self.app.ledger.response_turn(cfg)
             if not pending or (require_turn and current_turn != expected_turn):
+                if require_turn:
+                    self.stop(record=False, preserve_response=True)
                 self.status.set(STALE_RESPONSE)
                 return False
             expected_turn = current_turn
@@ -851,8 +857,12 @@ class ProjectPanel:
             self.app.save()
             claimed, info = self.app.ledger.claim_direct(cfg, expected_turn=expected_turn)
             if not claimed:
+                if require_turn and info == STALE_RESPONSE:
+                    self.stop(record=False, preserve_response=True)
+                    self.status.set(STALE_RESPONSE)
+                    return False
                 self.status.set("未續接：" + info)
-                return False if info == STALE_RESPONSE else None
+                return None
         except Exception:
             self.status.set("直接續接檢查或紀錄失敗；請先確認任務狀態")
             return
@@ -953,9 +963,11 @@ class ProjectPanel:
                     committed = self.app.ledger.stop_response(
                         self.active, "stopped", expected_turn=expected_turn)
                 except Exception:
-                    self.status.set("停止狀態保存失敗；原輪次未確認，請核對待處理回報")
+                    self.stop(record=False, preserve_response=True)
+                    self.status.set("已安全停止本機調度，但停止狀態保存失敗；原輪次未確認，請核對待處理回報")
                     return None
                 if not committed:
+                    self.stop(record=False, preserve_response=True)
                     self.status.set(STALE_RESPONSE + "；未停止目前任務")
                     return False
                 self.stop(record=False)
