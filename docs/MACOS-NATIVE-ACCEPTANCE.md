@@ -4,7 +4,7 @@
 
 本階段先驗證 **Chrome Extension 0.1.4 能否透過真實 Chrome Native Messaging 啟動已註冊的 macOS Host，並完成 Protocol v2 hello 握手**。這是實機安裝與傳輸層驗收，不等於桌面交接或 AUTO 狀態回報已通過。
 
-本階段不啟動 CI 監控、不建立交接、不送出 ChatGPT 訊息、不修改既有任務收據，也不測試自動化。完成握手後，才進入 M01-T04-R02 的桌面 ↔ Chrome 一次性交接與狀態回報測試。
+本階段不啟動 CI 監控、不建立交接、不送出 ChatGPT 訊息、不修改既有任務收據，也不測試自動化。完成握手後，才進入 M01-T04 Step G 的桌面 ↔ Chrome 一次性交接與狀態回報測試。
 
 ## 固定驗收版本
 
@@ -36,7 +36,7 @@
 
 如果 Python 3.12、GitHub CLI 或 Repository 權限缺少，先停止並回報，不要在這個驗收階段臨時安裝其他執行環境或降低安全設定。
 
-## R01-A：唯讀環境確認
+## Step A：唯讀環境確認
 
 在 macOS「終端機」執行：
 
@@ -58,7 +58,7 @@ gh auth status
 
 這些指令只讀取系統及登入狀態，不修改設定。若其中任一項失敗，停止，不要繼續安裝。
 
-## R01-B：下載並固定 Extension artifact
+## Step B：下載並固定 Extension artifact
 
 先建立新的固定資料夾。以下命令不會覆寫既有資料夾：
 
@@ -87,18 +87,18 @@ printf 'Extension directory: %s\n' "$EXT_DIR"
 
 請記下終端機輸出的 `EXT_DIR`。之後不可移動、重新命名或刪除此資料夾，否則未封裝 Extension 的 ID 可能改變。
 
-## R01-C：載入 Chrome Extension 並取得 ID
+## Step C：載入 Chrome Extension 並取得 ID
 
 1. 開啟 Google Chrome，前往 `chrome://extensions`。
 2. 開啟「開發人員模式」。
-3. 點選「載入未封裝項目」，選擇 R01-B 輸出的 `EXT_DIR`。
+3. 點選「載入未封裝項目」，選擇 Step B 輸出的 `EXT_DIR`。
 4. 確認 Extension 名稱為 CI-AutoPilot Web Companion、版本為 0.1.4，且沒有載入錯誤。
 5. 點開 Extension popup，按「複製 Extension ID」。
 6. 將剪貼簿中的 ID 暫時貼到本機終端機變數；不要把私人 ChatGPT 對話網址或其他個人資料貼到回報。
 
 Extension ID 必須為 32 個小寫字母 `a` 至 `p`。請勿自行猜測或手動產生 ID。
 
-## R01-D：取得相同 Commit 的 Native Host 原始碼
+## Step D：取得相同 Commit 的 Native Host 原始碼
 
 使用 GitHub CLI 下載 Repository 到一個全新的目錄：
 
@@ -115,7 +115,7 @@ python3.12 --version
 
 預期結果：`git rev-parse HEAD` 完全等於上述 SHA。這能確保 `native_install.py` 和 `native_host.py` 與 Extension artifact 同版。
 
-## R01-E：註冊 macOS Native Host
+## Step E：註冊 macOS Native Host
 
 將剛剛從 Chrome popup 複製的 Extension ID 貼入下列變數，再執行：
 
@@ -144,7 +144,7 @@ python3.12 native_install.py install --extension-id "$EXTENSION_ID"
 - Host 依賴目前 Python 執行檔的絕對路徑。日後移除或搬動該 Python 版本會令 Host 無法啟動。
 - 本階段不會刪除或修改 `~/.ci-autopilot-receipts.sqlite3`、`~/.ci-autopilot.json` 或任何 Git 專案資料。
 
-## R01-F：由真實 Chrome 驗證 Native Messaging
+## Step F：由真實 Chrome 驗證 Native Messaging
 
 1. 回到 `chrome://extensions`，必要時按 Extension 的重新載入。
 2. 開啟 CI-AutoPilot Web Companion popup。
@@ -159,7 +159,7 @@ python3.12 native_install.py install --extension-id "$EXTENSION_ID"
 
 - 不要連續重試，不要刪除 Host。
 - 確認 Extension ID 與 manifest 的 `allowed_origins` 完全一致。
-- 確認 Extension 仍從 R01-B 的固定資料夾載入。
+- 確認 Extension 仍從 Step B 的固定資料夾載入。
 - 確認 Host launcher 使用的 Python 執行檔仍存在。
 - 記錄 popup 顯示的錯誤、macOS 版本、CPU 架構及 Python 版本；不要貼出私人對話網址或憑證。
 
@@ -177,7 +177,7 @@ python3.12 native_install.py install --extension-id "$EXTENSION_ID"
 - popup 顯示訊息：
 - Chrome Extension 錯誤：無／有（附錯誤文字，不含個資）
 
-**只有 R01-F 在真實 Chrome 顯示握手成功，M01-T04-R01 才能標記為實機驗收完成。** GitHub Actions 及 Python subprocess 測試不能替代這一步。
+**只有 Step F 在真實 Chrome 顯示握手成功，才能標記「Native Messaging 傳輸層驗收通過」。** 這不代表整個 M01-T04 完成，仍須完成 Step G 與 Step H。GitHub Actions 及 Python subprocess 測試不能替代這一步。
 
 ## 復原方式
 
@@ -191,8 +191,8 @@ python3.12 native_install.py uninstall --extension-id '原本的 Extension ID'
 
 ## 後續任務
 
-- M01-T04-R01：Extension 載入、Host 註冊及真實 Chrome Protocol v2 hello。
-- M01-T04-R02：桌面 ↔ Chrome 一次性交接、turn_id、AUTO 狀態回報與桌面轉換。
-- M01-T04-R03：失敗、過期、重複回報及重啟復原實機測試。
+- Step F：Extension 載入、Host 註冊及真實 Chrome Protocol v2 hello。
+- Step G：桌面 ↔ Chrome 一次性交接、turn_id、AUTO 狀態回報與桌面轉換。
+- Step H：失敗、過期、重複回報及重啟復原實機測試。
 
-R01 完成前不開始 R02；不把 hello 成功宣稱為完整 Web 閉環。
+依序完成 Step A 至 Step F 後才能開始 Step G；Step G 完成後才能進行 Step H。整個 M01-T04 只有在 Step A 至 Step H 全部驗收完成後才能標記完成；不把 hello 成功宣稱為完整 Web 閉環.
