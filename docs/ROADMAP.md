@@ -29,3 +29,6 @@ M03 可在模擬 adapter 上開發，M04/M05 不得在 M02 無可靠送出與完
 AUTO：CONTINUE、WAIT_CI、HUMAN_REQUIRED、COMPLETED、CONTEXT_LIMIT、BLOCKED、未知停止。必要 CI 以 SHA、workflow、branch、event、run ID、run number、attempt 核對。停止僅保證本機不新派發，不聲稱取消遠端動作。
 ## 開發規範
 Commit title: [Mxx-Txx-Rxx] type: description，同任務修訂增加 R。必要 CI 必須與本次 SHA 對應，實機測試另記。進度按 TASKS.md 的驗收計算。既有文件保留，後續在相關任務新增具體設計，不先建立空泛模組。
+
+## 選配功能：Block ChatGPT Ads（M08-T07）
+使用者於 2026-12-06 新增需求，參考 Superpower ChatGPT 的公開功能 https://spchatgpt.com/features/block-chatgpt-ads/ 。目標是降低 ChatGPT 網頁工作介面的廣告干擾；優先整合官方廣告控制入口及說明，評估僅針對明確標示的 sponsored 卡片進行可逆、本機、使用者選擇的顯示控制。候選實作須先確認適用服務條款、可靠識別方式及 Chrome 權限影響，不複製第三方原始碼，不攔截服務請求、偽造廣告互動、改變方案/額度、隱藏必要通知或規避服務限制。預設關閉；不影響 CI、AUTO、回覆完成判斷或桌面控制，未知版型不處理。若無可靠或適用的實作方式，僅保留官方控制入口並記錄阻礙，不宣稱封鎖已完成。既有無 content script / scripting 的權限基準不在此文件 commit 變更；任何新增權限與頁面整合須另行評估與核准。參考官方說明：https://help.openai.com/zh-hant/articles/20001047-ads-in-chatgpt ；Chrome：https://developer.chrome.com/docs/extensions/reference/manifest/content-scripts 。不搶占 M01–M05 核心關鍵路徑，依 M08 階段處理；原 60 項核心驗收不重新編號，另計 1 項選配。
