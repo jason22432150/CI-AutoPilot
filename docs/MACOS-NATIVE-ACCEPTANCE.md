@@ -66,6 +66,24 @@ gh auth status
 mkdir -p "$HOME/Applications"
 EXT_DIR="$(mktemp -d "$HOME/Applications/CI-AutoPilot-WebCompanion-0.1.4.XXXXXX")"
 gh run download 47657484357 --repo jason22432150/CI-AutoPilot --name CI-AutoPilot-chrome-extension --dir "$EXT_DIR"
+
+# Verify every file against the SHA-256 values measured from CI #88 artifact 15990319229.
+if ! (
+  cd "$EXT_DIR" &&
+  shasum -a 256 -c <<'SHA256'
+542659c0376b95f6a390e0ca24bc5779d052c36dfef18bbe0a55f44c53f874a1  core.js
+b28ecc58965c0abac2b24c154f30a54b4b75b738b253e1a38934b370773ef8ad  manifest.json
+344c3e0c4458e12dbe9e6d726bebaf26fdc8ccd59944e8d1888056e9477fd697  native-protocol.js
+6e86795457d09452515eb28ef616d7e5e8005312b4f60c500b956d061109d5f2  popup.css
+9ffafad9a10fda461985f8df6d55d599ff8e36e00d776bc8e97ea4a517ed758e  popup.html
+45e881e9305e0a0a9bc116d3d2be4bd147e608b8699902728ad9e93e36229818  popup.js
+e7e87bf89cb529e31532b082acab84f9624be9c67f8752ac56f2787863742578  turn-storage.js
+SHA256
+); then
+  echo "Artifact SHA-256 verification failed; do not load this extension."
+  exit 1
+fi
+
 test -f "$EXT_DIR/manifest.json"
 python3.12 - "$EXT_DIR/manifest.json" <<'PY'
 import json, sys
@@ -78,12 +96,14 @@ assert m["host_permissions"] == ["https://chatgpt.com/*"]
 print("Extension manifest verified:", m["version"])
 print("Permissions:", ", ".join(m["permissions"]))
 PY
-printf 'Extension directory: %s\n' "$EXT_DIR"
+printf 'Extension directory: %s\\n' "$EXT_DIR"
 ```
 
-預期結果：下載成功、顯示 `Extension manifest verified: 0.1.4`，並輸出 Extension 固定目錄。
+預期結果：七個檔案全部顯示 `OK`，接著顯示 `Extension manifest verified: 0.1.4`，並輸出 Extension 固定目錄。
 
-此命令只建立新的下載資料夾及下載 CI artifact，不會修改桌面 App 設定或 SQLite。若目錄建立、下載或 manifest 驗證失敗，停止；不要手動修改 manifest 讓驗證通過。
+SHA-256 清單是從 GitHub Actions CI #88 的 Artifact ID `15990319229` 實際下載後計算。任何一個檔案不符，命令會立即停止；不可略過驗證、手動修改檔案或載入未通過驗證的 Extension。
+
+此命令只建立新的下載資料夾及下載 CI artifact，不會修改桌面 App 設定或 SQLite。若目錄建立、下載、雜湊或 manifest 驗證失敗，停止；不要手動修改 manifest 讓驗證通過。
 
 請記下終端機輸出的 `EXT_DIR`。之後不可移動、重新命名或刪除此資料夾，否則未封裝 Extension 的 ID 可能改變。
 
