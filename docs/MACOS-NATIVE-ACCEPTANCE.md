@@ -96,7 +96,7 @@ assert m["host_permissions"] == ["https://chatgpt.com/*"]
 print("Extension manifest verified:", m["version"])
 print("Permissions:", ", ".join(m["permissions"]))
 PY
-printf 'Extension directory: %s\\n' "$EXT_DIR"
+printf 'Extension directory: %s\n' "$EXT_DIR"
 ```
 
 預期結果：七個檔案全部顯示 `OK`，接著顯示 `Extension manifest verified: 0.1.4`，並輸出 Extension 固定目錄。
