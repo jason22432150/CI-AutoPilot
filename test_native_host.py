@@ -164,30 +164,30 @@ class TestNativeHostLedger(unittest.TestCase):
         reply = take_handoff(self.path, self.handoff_request())
         self.assertEqual(reply["handoff"], {
             "url": self.url, "message": "請繼續", "turn_id": turn})
-        self.assertIsNone(take_handoff(self.path, self.handoff_request()))
+        self.assertIsNone(take_handoff(self.path, self.handoff_request())["handoff"])
         self.assertEqual(self.query(
             "SELECT binding FROM browser_handoffs"), [(other,)])
 
     def test_take_handoff_requires_exact_awaiting_turn_and_url(self):
         self.add_handoff(phase="monitoring")
-        self.assertIsNone(take_handoff(self.path, self.handoff_request()))
+        self.assertIsNone(take_handoff(self.path, self.handoff_request())["handoff"])
         self.assertEqual(self.query(
             "SELECT COUNT(*) FROM browser_handoffs")[0][0], 1)
 
         self.execute("UPDATE checkpoints SET phase='awaiting_response'")
         self.execute("UPDATE active_turns SET url='https://chatgpt.com/c/other'")
-        self.assertIsNone(take_handoff(self.path, self.handoff_request()))
+        self.assertIsNone(take_handoff(self.path, self.handoff_request())["handoff"])
         self.assertEqual(self.query(
             "SELECT COUNT(*) FROM browser_handoffs")[0][0], 1)
 
     def test_take_handoff_expires_stale_rows_and_missing_ledger_is_read_only(self):
         self.add_handoff(expires=time.time() - 1)
-        self.assertIsNone(take_handoff(self.path, self.handoff_request()))
+        self.assertIsNone(take_handoff(self.path, self.handoff_request())["handoff"])
         self.assertEqual(self.query(
             "SELECT COUNT(*) FROM browser_handoffs")[0][0], 0)
 
         missing = Path(self.tmp.name) / "not-created.sqlite3"
-        self.assertIsNone(take_handoff(missing, self.handoff_request()))
+        self.assertIsNone(take_handoff(missing, self.handoff_request())["handoff"])
         self.assertFalse(missing.exists())
 
     def test_take_handoff_invalid_payload_rolls_back_claim(self):
