@@ -30,9 +30,9 @@ macOS source-mode Native Messaging Host 已與 Extension 整合，提供一次�
 
 0.1.1 首次新增「複製 Extension ID」與「測試本機 Host」。目前 0.1.4 必須依照下方 Protocol v2 指南使用同一版本的 Extension 與 Host。以下命令格式保留供歷史安裝說明參考；新安裝請優先依照 [macOS 實機驗收指南](../docs/MACOS-NATIVE-ACCEPTANCE.md)。
 
-`python3 native_install.py install --extension-id YOUR_EXTENSION_ID`
+目前版本請勿沿用此歷史命令；請依照 [macOS 實機驗收指南](../docs/MACOS-NATIVE-ACCEPTANCE.md) 使用 Python 3.12、固定版本 Extension artifact 與同一 Commit 的 Host 原始碼。
 
-將 YOUR_EXTENSION_ID 換成擴充功能複製的 32 字元 ID。此命令只在目前 macOS 帳號註冊 Chrome Host、建立固定本機 launcher 及 host 程式，不需要 sudo，不操作 ChatGPT、不安裝 Agent。接著點「測試本機 Host」。若失敗，確認 ID、來源版本與 Python 路徑；不要停用 Chrome 安全設定。卸載使用 `python3 native_install.py uninstall --extension-id YOUR_EXTENSION_ID`，只移除相符的本專案 Host。安裝使用當前 Python 的絕對路徑，請勿刪除或移動該 Python；暫不支援 Windows/Linux 註冊或 frozen App 內建 host。舊版 Alpha 1 的無 Native Messaging 說明適用於原版。此階段仍須實際 Chrome 驗收，僅 hello，沒有桌面任務交換。
+將 YOUR_EXTENSION_ID 換成擴充功能複製的 32 字元 ID。此命令只在目前 macOS 帳號註冊 Chrome Host、建立固定本機 launcher 及 host 程式，不需要 sudo，不操作 ChatGPT、不安裝 Agent。舊版命令僅供歷史參考；目前安裝、測試與卸載步驟以實機驗收指南為準。不要混用不同 Commit 的 Extension 與 Host，也不要停用 Chrome 安全設定。安裝使用當前 Python 的絕對路徑，請勿刪除或移動該 Python；暫不支援 Windows/Linux 註冊或 frozen App 內建 host。舊版 Alpha 1 的無 Native Messaging 說明適用於原版。此階段仍須實際 Chrome 驗收，僅 hello，沒有桌面任務交換。
 
 ## Phase 4（桌面一次性交接，0.1.2）
 
