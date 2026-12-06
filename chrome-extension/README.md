@@ -8,7 +8,7 @@ Manifest V3 / TypeScript。使用者可在既有 ChatGPT 對話中明確領取�
 
 ## 安裝
 
-從 GitHub Actions 的 Cross-platform CI 成功執行紀錄下載 CI-AutoPilot-chrome-extension artifact，解壓至固定目錄。開啟 Chrome 的 chrome://extensions，啟用開發人員模式，點「載入未封裝項目」，選擇含 manifest.json 的目錄。僅載入自己信任的專案產物；不停用瀏覽器安全防護。尚未發布至 Chrome Web Store。
+請依照 [macOS Native Messaging 實機驗收指南](../docs/MACOS-NATIVE-ACCEPTANCE.md) 安裝相符版本。M01-T04 基準為 Commit `f1ad38f3d0db2b5b48ed0f443e16c3218e1e6d57`、Extension 0.1.4、Cross-platform CI #88 的 `CI-AutoPilot-chrome-extension` artifact。下載後解壓至固定且不移動的目錄，再以 Chrome `chrome://extensions` 的「載入未封裝項目」載入含 `manifest.json` 的目錄。Native Host 必須從同一 Commit 的原始碼註冊，且使用 Extension 顯示的實際 ID。僅載入自己信任的專案產物；不停用瀏覽器安全防護。尚未發布至 Chrome Web Store。
 
 ## 使用
 
@@ -22,13 +22,13 @@ Manifest V3 / TypeScript。使用者可在既有 ChatGPT 對話中明確領取�
 
 macOS source-mode Native Messaging Host 已與 Extension 整合，提供一次性交接及人工 AUTO 狀態回報。Windows／Linux 的 Host 註冊與實機驗收尚未完成。完整 Web 閉環仍缺少受支援且經授權的既有對話提示詞送出介面，以及可靠的 AI 完整回覆訊號；不得以 DOM 擷取、Cookie 讀取或獨立對話替代。後續技術研究見 [Web-first roadmap](../docs/WEB-FIRST.md) 與 [整合候選評估](../docs/INTEGRATION-CANDIDATES.md)。本地 Agent 維持暫緩。
 
-## Phase 2 通訊協定（原型）
+## Phase 2（歷史：Protocol v1 原型）
 
-新增 Python Native Messaging host 與 TypeScript 握手驗證；僅支援 hello，尚未註冊至 Chrome、未申請 nativeMessaging 權限、未接桌面任務。詳見 [通訊規格](../docs/NATIVE-MESSAGING.md)。
+早期版本僅實作 Python Native Messaging host 與 TypeScript hello 握手，當時尚未註冊 Chrome，也沒有桌面交接或狀態回報。此段為歷史背景；目前版本已使用 Protocol v2，提供一次性交接及 turn_id 關聯的人工 AUTO 狀態回報。詳見 [目前通訊規格](../docs/NATIVE-MESSAGING.md) 與 [macOS 實機驗收指南](../docs/MACOS-NATIVE-ACCEPTANCE.md)。
 
-## Phase 3（macOS Host 註冊與握手）
+## Phase 3（歷史：macOS Host 註冊與握手，0.1.1）
 
-擴充功能 0.1.1 新增「複製 Extension ID」與「測試本機 Host」，需要 nativeMessaging 權限。先使用相同固定目錄載入新版本並重新載入擴充功能，確認 ID。下載相同 Commit 的專案來源（native_install.py、native_host.py），在該目錄以已安裝的 Python 3.12 執行：
+0.1.1 首次新增「複製 Extension ID」與「測試本機 Host」。目前 0.1.4 必須依照下方 Protocol v2 指南使用同一版本的 Extension 與 Host。以下命令格式保留供歷史安裝說明參考；新安裝請優先依照 [macOS 實機驗收指南](../docs/MACOS-NATIVE-ACCEPTANCE.md)。
 
 `python3 native_install.py install --extension-id YOUR_EXTENSION_ID`
 

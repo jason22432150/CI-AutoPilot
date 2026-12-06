@@ -1,5 +1,7 @@
 # Native Messaging — current implementation (Protocol v2, Extension 0.1.4)
 
+Real-device acceptance procedure: [macOS Native Messaging acceptance guide](MACOS-NATIVE-ACCEPTANCE.md).
+
 Official Chrome protocol: https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging
 
 ## Current status (2026-12-06, M01-T02-R09)
