@@ -15,9 +15,11 @@
 <textarea id="message" rows="3" maxlength="2000" disabled>繼續下一步</textarea>
 <button id="copy" class="primary" disabled>複製續接文字並開啟對話</button>
 <button id="open" disabled>僅開啟指定對話</button>
-<div class="actions"><button id="save" disabled>儲存設定</button><button id="clear" disabled>清除設定</button></div>
+<div class="actions"><button id="save" disabled>儲存設定</button><button id="clear" disabled>清除此對話設定</button></div>
 <div class="actions"><button id="copy-id" disabled>複製 Extension ID</button><button id="test-host" disabled>測試本機 Host</button></div>
 <button id="take-handoff" disabled>領取桌面交接（指定對話）</button>
+<button id="load-turn" disabled>載入此對話輪次</button>
+<p id="turn-info" role="status" aria-live="polite">尚未載入輪次</p>
 <label for="marker">最終 AUTO 狀態標記</label>
 <textarea id="marker" rows="2" maxlength="500" placeholder="[AUTO:WAIT_CI]" disabled></textarea>
 <button id="report-status" disabled>回報狀態至桌面</button>
