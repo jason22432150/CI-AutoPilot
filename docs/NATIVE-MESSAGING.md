@@ -1,8 +1,20 @@
-# Native Messaging — Phase 2 protocol prototype
+# Native Messaging — current implementation (Protocol v2, Extension 0.1.4)
 
 Official Chrome protocol: https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging
 
-The source-mode Python host and TypeScript contract implement a one-shot hello handshake, not task transfer. Each frame is UTF-8 JSON prefixed by a native-endian unsigned 32-bit byte length. Local limit 16 KiB in both directions. Reject malformed/truncated/oversize frames, duplicate JSON keys, non-finite JSON, unsupported schema/version/command and mismatched caller origin. stdout contains only framed replies. On Windows set binary I/O.
+## Current status (2026-12-06, M01-T02-R09)
+
+- Native Host and Extension use Protocol v2; Extension package version is 0.1.4. Install and uninstall the matching source-mode macOS Host using the documented exact-origin registration flow.
+- Chrome stores a separate turn record for each canonical conversation URL. A shared extension-origin Web Lock serializes popup operations.
+- The user explicitly claims the desktop handoff and manually enters the final AUTO marker. The extension does not inspect ChatGPT page content or submit prompts.
+- The desktop reads the pending marker together with its turn_id; WAIT_CI, CONTINUE and terminal transitions compare that exact identity inside a SQLite transaction. A stale marker cannot act on a newer turn.
+- A failed or uncertain operation stops local dispatch where appropriate, preserves durable evidence and requires manual verification. No automatic replay is promised.
+- M01-T02 fixture and cross-platform CI acceptance is complete at SHA 5fad8357d5b6dd5c214df627da3e1067747d670a: Cross-platform CI #85 (push, run 47656682263, attempt 1) and #86 (pull_request #1, run 47656688285, attempt 1), each 3/3 platforms successful.
+- Real Chrome + installed Host + desktop end-to-end acceptance remains outstanding under M01-T04. CI fixture success is not device acceptance.
+
+## Historical baseline: Phase 2 protocol prototype (Protocol v1)
+
+The following Phase 2 request/reply examples and early implementation notes describe the historical v1 handshake. They are not the current protocol contract. Each frame is UTF-8 JSON prefixed by a native-endian unsigned 32-bit byte length. Local limit 16 KiB in both directions. Reject malformed/truncated/oversize frames, duplicate JSON keys, non-finite JSON, unsupported schema/version/command and mismatched caller origin. stdout contains only framed replies. On Windows set binary I/O.
 
 Request: {"version":1,"type":"hello","id":"0123456789abcdef0123456789abcdef"}.
 Reply: same version and id, type hello_ack, host io.github.jason22432150.ciautopilot, capabilities ["hello","report_status","take_handoff"] (sorted).
@@ -21,9 +33,9 @@ native_install.py creates the per-user Chrome manifest under ~/Library/Applicati
 
 Explicit desktop action on a ready CI event uses the existing revalidation and an atomic receipt/budget/checkpoint transaction to create a browser_handoffs row, scoped to the canonical conversation URL. The source native host accesses only the standard local ledger, not a browser-supplied path; take_handoff requests require the exact URL and matching pending checkpoint. A three-minute expiration and atomic deletion prevent repeated retrieval. Stop/WAIT_CI/direct continuation revoke pending handoffs; normal desktop shutdown revokes active handoffs. After an abnormal exit an unclaimed handoff may remain until expiry. A lost reply is not retried. SQLite deletion is not secure erasure. No arbitrary file access, browser response extraction, remote submission or desktop commands. The popup only fills its own fields for explicit subsequent copying. Host 0.1.1 source copy must be unregistered and reinstalled from the matching source before using extension 0.1.2. Hello remains backward compatible and alone does not verify task support. Real Chrome and frozen desktop end-to-end testing pending.
 
-## Phase 5: correlated status report
+## Phase 5: correlated status report (current implementation, Protocol v2)
 
-Claiming a CI or direct CONTINUE turn also inserts an `active_turns` row with a 32-hex `turn_id` (24-hour TTL) while the checkpoint is `awaiting_response`. `take_handoff` returns `{url,message,turn_id}` and still deletes only the browser_handoffs row. The extension may later send `report_status` with the same URL, `turn_id` and the final `[AUTO:…]` marker text. The host accepts at most once into `status_inbox` and deletes the turn; desktop polling consumes the inbox and routes through the existing CONTINUE / WAIT_CI / stop actions. Unknown markers are accepted as a null tag so the desktop fail-closes. Wrong URL, wrong turn, stopped tasks, duplicates and expired turns return `accepted:false` without raising a transport retry loop. Desktop manual marker confirmation clears the response channel so a racing Chrome report cannot double-apply. Extension 0.1.3; reinstall the matching source host after unregistering the previous registration. This is not automatic prompt submission or reply scraping. Apps SDK / MCP remain unevaluated as live transports—see INTEGRATION-CANDIDATES.md.
+Claiming a CI or direct CONTINUE turn also inserts an `active_turns` row with a 32-hex `turn_id` (24-hour TTL) while the checkpoint is `awaiting_response`. `take_handoff` returns `{url,message,turn_id}` and still deletes only the browser_handoffs row. The extension may later send `report_status` with the same URL, `turn_id` and the final `[AUTO:…]` marker text. The host accepts at most once into `status_inbox` and deletes the turn; desktop polling reads the marker and turn_id without deleting the inbox, then routes through the existing CONTINUE / WAIT_CI / stop actions. Each transition compares the expected turn inside its SQLite transaction; the inbox is cleared only by a successful transition. Unknown markers are accepted as a null tag so the desktop fail-closes. Wrong URL, wrong turn, stopped tasks, duplicates and expired turns return `accepted:false` without raising a transport retry loop. Desktop manual marker confirmation clears the response channel so a racing Chrome report cannot double-apply. Extension 0.1.4 / Protocol v2; reinstall the matching source host after unregistering the previous registration. This is not automatic prompt submission or reply scraping. Apps SDK / MCP remain unevaluated as live transports—see INTEGRATION-CANDIDATES.md.
 
 ## M01-T02-R01 — installer compatibility and ledger regression tests
 
@@ -60,3 +72,7 @@ Final review of R07 found a remaining read/apply race: the GUI peeked only the A
 ### R08 CI failure and R09 correction
 
 R08 SHA 853c244a5bea2d7103c6f7a63c18992829288b5f failed Cross-platform CI #83 (push, run 47656511395) and #84 (PR #1, run 47656516444), attempt 1. The Ubuntu job log reports three GUI test failures: two assertions/mocks still targeted the legacy peek_status API although the GUI now calls peek_status_record and passes expected_turn/require_turn; the terminal-stop failure test patched checkpoint instead of the new atomic stop_response method. The PR run failed on all three platforms. R09 updates these tests to assert the new identity-bearing call and inject failures at the actual persistence boundary. Also hardens fail-closed behavior: if a remote report is stale or its terminal/WAIT_CI transaction fails, stop local dispatch without writing to or clearing the database, preserve the pending channel, and require manual recovery. This avoids a stale event leaving an old worker active. No test or security check removed.
+
+## M01-T02 closeout — R09
+
+R09 SHA 5fad8357d5b6dd5c214df627da3e1067747d670a passed Cross-platform CI #85 (push, run 47656682263, attempt 1) and #86 (pull_request #1, run 47656688285, attempt 1); macOS, Windows and Ubuntu jobs succeeded in both runs. M01-T02 acceptance covers duplicate, expired, wrong-conversation, cross-project, competing and restart cases, plus GUI WAIT_CI/CONTINUE/terminal transitions and stale-turn rejection. This closes the fixture-based M01-T02 task only. M01-T03 review/fixes and M01-T04 real macOS Chrome/Host/Desktop acceptance remain separate. The historical R01–R08 entries below record the state at each revision; later entries supersede earlier open/blocked notes.

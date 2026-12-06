@@ -1,6 +1,10 @@
-# CI-AutoPilot Web Companion — Alpha 1
+# CI-AutoPilot Web Companion — Alpha 0.1.4
 
-Manifest V3 / TypeScript，僅提供使用者確認的既有 ChatGPT 對話切換及剪貼簿續接。沒有 Content Script、網頁擷取、自動送出、Cookie 讀取、主動網路請求、Service Worker 或 Native Messaging host。host_permissions 限定 chatgpt.com，供 Chrome tabs API 查詢相符分頁 URL；不申請 scripting 或 tabs（全站網址）權限。對話網址與續接文字以 chrome.storage.local 保存，不同步，不應填入敏感資訊；清除設定可移除兩者。不支援無痕模式。
+## 目前功能與安全邊界
+
+Manifest V3 / TypeScript。使用者可在既有 ChatGPT 對話中明確領取桌面一次性交接、載入該 canonical 對話的輪次、手動輸入最終 AUTO 標記，再透過 Native Messaging Protocol v2 回報桌面。Native Host 是獨立安裝於 macOS 使用者帳號的 Python 程式，不包含在 Extension 套件內；Extension 與 Host 必須使用相符版本。
+
+不使用 Content Script、DOM 擷取、Cookie 讀取或自動送出；不會自動判斷 AI 回覆是否完整，也不會自動重送不確定的 Native Messaging 操作。沒有 Service Worker 或背景自動化。host_permissions 限定 chatgpt.com；權限僅包含 storage、clipboardWrite、nativeMessaging，沒有 scripting 或全站 tabs 權限。對話網址、續接文字及每個對話的 turn_id 保存在 chrome.storage.local，不同步，不應填入敏感資訊。不支援無痕模式。
 
 ## 安裝
 
@@ -14,9 +18,9 @@ Manifest V3 / TypeScript，僅提供使用者確認的既有 ChatGPT 對話切�
 
 在本目錄執行 npm install --ignore-scripts：安裝固定版本 TypeScript 編譯器（無執行期套件）。npm test：編譯到 dist 並執行 Node 模擬 Chrome API 測試，不連線 ChatGPT。npm run build：重新產生 dist，供未封裝安裝。
 
-## 下一階段
+## 目前限制與後續工作
 
-桌面 Native Messaging host 與 Service Worker 尚未整合。需先設計指定 extension ID 配對、限長及版本化訊息協定、使用者確認與事件收據；Phase 1 不讀取對話回覆。完整 Web 閉環的剩餘開發需求見 docs/WEB-FIRST.md。本地 Agent 維持暫緩。
+macOS source-mode Native Messaging Host 已與 Extension 整合，提供一次性交接及人工 AUTO 狀態回報。Windows／Linux 的 Host 註冊與實機驗收尚未完成。完整 Web 閉環仍缺少受支援且經授權的既有對話提示詞送出介面，以及可靠的 AI 完整回覆訊號；不得以 DOM 擷取、Cookie 讀取或獨立對話替代。後續技術研究見 [Web-first roadmap](../docs/WEB-FIRST.md) 與 [整合候選評估](../docs/INTEGRATION-CANDIDATES.md)。本地 Agent 維持暫緩。
 
 ## Phase 2 通訊協定（原型）
 
@@ -34,7 +38,7 @@ Manifest V3 / TypeScript，僅提供使用者確認的既有 ChatGPT 對話切�
 
 macOS 桌面 App 在 CI 就緒後可選「交給 Chrome（一次性）」。重新驗證 CI 後，與原續接收據同一 SQLite 交易建立指定對話交接，3 分鐘內有效。Chrome 填入相同對話網址，再點「領取桌面交接」，只填入擴充功能自己的欄位，核對後再點複製並開啟、手動送出。已領取或逾時不自動重試，停止任務撤銷尚未領取資料。若先前已註冊 Phase 3 Host，先用同一 ID 解除註冊，再從本 Commit 來源重新註冊（見 Phase 3 命令）。不讀取 AI 回覆，不執行任意命令，不自動送出；尚待實機整合驗收。
 
-## Phase 5（狀態回報，0.1.3）
+## Phase 5（狀態回報，0.1.3 歷史版本；目前 0.1.4 / Protocol v2）
 
 領取桌面交接時一併取得 `turn_id`。使用者在 ChatGPT 完成回覆後，將最終一行 `[AUTO:…]` 貼入擴充功能，點「回報狀態至桌面」。Host 只接受相符對話與 turn 的一次性回報；桌面套用既有 CONTINUE／WAIT_CI／停止邏輯。未知標記會讓桌面安全停止。仍不自動送出、不擷取網頁。更新前先停止所有監控並確認沒有尚未完成的交接，再使用相符新版來源解除註冊及重新安裝 Native Host。新版解除註冊接受完整相符的目前格式與已知 0.1.1／0.1.2 manifest；不接受其他描述、路徑、origin 或額外檔案，不覆寫既有註冊。解除註冊只移除 Host 註冊與私有 Host 檔案，不會刪除桌面設定或 SQLite 紀錄；若失敗，保留現有檔案並停止升級。若新版安裝失敗，可從已備份的原版本來源重新註冊相同 Extension ID，不停用安全防護。實機升級仍待驗收。Apps SDK／MCP 送出路徑見 [INTEGRATION-CANDIDATES.md](../docs/INTEGRATION-CANDIDATES.md)。
 
