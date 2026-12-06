@@ -472,11 +472,11 @@ class TestDesktopGUI(unittest.TestCase):
         panel.stop()
         self.assertFalse(self.errors)
 
-    def _pending_chrome_status(self, marker="[AUTO:WAIT_CI]"):
+    def _pending_chrome_status(self, marker="[AUTO:WAIT_CI]", run_id=101):
         from native_host import report_status, take_handoff
         panel = self.app.panels[0]
         self.assertTrue(self.app.ledger.claim_guarded(
-            self.cfg, ("sha", ((101, 1, "success"),)), browser_handoff=True)[0])
+            self.cfg, ("sha", ((run_id, 1, "success"),)), browser_handoff=True)[0])
         panel.active = panel.config()
         panel.browser_handoff = True
         panel.remote_status_pending = True
@@ -644,6 +644,63 @@ class TestDesktopGUI(unittest.TestCase):
             panel.poll_remote_status()
             browser.assert_called_once_with(self.cfg["url"])
         self.assertEqual(self.app.ledger.load_checkpoint(self.cfg), "awaiting_response")
+
+    def test_remote_continue_rejects_changed_turn_during_dialog(self):
+        panel = self._pending_chrome_status("[AUTO:CONTINUE]")
+        ledger = self.app.ledger
+        _, old = ledger.response_turn(self.cfg)
+        def competing_claim(*args, **kwargs):
+            self.assertTrue(ledger.claim_direct(self.cfg, expected_turn=old)[0])
+            return True
+        with patch("desktop.messagebox.askyesno", side_effect=competing_claim), patch(
+                "desktop.webbrowser.open") as browser:
+            panel.poll_remote_status()
+            browser.assert_not_called()
+        self.assertEqual(ledger.budget(self.cfg)[:2], (2, 0))
+        self.assertNotEqual(ledger.response_turn(self.cfg)[1], old)
+        self.assertIn("輪次已變更", panel.status.get())
+
+    def test_remote_continue_blocks_reentrant_manual_and_clears_old_draft(self):
+        panel = self._pending_chrome_status("[AUTO:CONTINUE]")
+        panel.marker.insert(0, "[AUTO:CONTINUE]")
+        calls = []
+        def confirm(*args, **kwargs):
+            calls.append(True)
+            if len(calls) == 1:
+                self.assertTrue(panel.marker_button.instate(["disabled"]))
+                panel.apply_marker()
+                panel.poll_remote_status()
+            return True
+        with patch("desktop.messagebox.askyesno", side_effect=confirm), patch(
+                "desktop.webbrowser.open", return_value=True) as browser:
+            panel.poll_remote_status()
+            browser.assert_called_once_with(self.cfg["url"])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.app.ledger.budget(self.cfg)[:2], (2, 0))
+        self.assertEqual(panel.marker_text.get(), "")
+        self.assertFalse(panel.response_applying)
+
+    def test_remote_stop_tags_and_unknown_stop_once(self):
+        for run_id, (marker, tag) in enumerate((
+                ("[AUTO:COMPLETED]", "COMPLETED"),
+                ("[AUTO:HUMAN_REQUIRED]", "HUMAN_REQUIRED"),
+                ("[AUTO:CONTEXT_LIMIT]", "CONTEXT_LIMIT"),
+                ("[AUTO:BLOCKED]", "BLOCKED"),
+                ("unknown", "無法辨識 AI 狀態")), 101):
+            with self.subTest(marker=marker):
+                panel = self._pending_chrome_status(marker, run_id=run_id)
+                with patch.object(panel, "alert") as alert, patch(
+                        "desktop.webbrowser.open") as browser, patch(
+                            "desktop.threading.Thread") as thread:
+                    panel.poll_remote_status()
+                    panel.poll_remote_status()
+                    alert.assert_called_once()
+                    browser.assert_not_called()
+                    thread.assert_not_called()
+                self.assertIsNone(panel.active)
+                self.assertEqual(self.app.ledger.load_checkpoint(self.cfg), "stopped")
+                self.assertEqual(self.app.ledger.peek_status(self.cfg), (False, None))
+                self.assertIn(tag, panel.status.get())
 
     def test_remote_stop_failure_does_not_announce_completion(self):
         panel = self._pending_chrome_status("[AUTO:COMPLETED]")

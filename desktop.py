@@ -10,7 +10,7 @@ from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
 import webbrowser
 from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay, normalize_repo, parse_workflow_ids, workflow_summary, branch_advice
-from ledger import Ledger
+from ledger import Ledger, STALE_RESPONSE
 from native_host import canonical_url
 from notifications import notify
 from app_icon import tk_icon
@@ -57,6 +57,7 @@ class ProjectPanel:
         self.ready_key = None
         self.browser_handoff = False
         self.remote_status_pending = False
+        self.response_applying = False
         self.remote_status_failures = 0
         self.remote_status_due = 0.0
         self.auto_opened_key = None
@@ -381,7 +382,8 @@ class ProjectPanel:
 
     def sync_marker_button(self, *_):
         agent_active = bool(self.active and self.active.get("_mode") == "agent")
-        self.marker_button.set_enabled(not agent_active and bool(self.marker_text.get().strip()))
+        self.marker_button.set_enabled(not agent_active and not self.response_applying
+                                       and bool(self.marker_text.get().strip()))
 
     def alert(self, title, body):
         cfg = self.active or self.config()
@@ -823,6 +825,10 @@ class ProjectPanel:
             if self.app.ledger.load_checkpoint(cfg) != "awaiting_response":
                 self.status.set("沒有等待確認的 AI 回覆；不會直接續接")
                 return False
+            pending, expected_turn = self.app.ledger.response_turn(cfg)
+            if not pending:
+                self.status.set(STALE_RESPONSE)
+                return False
             if binding_conflict([p.active for p in self.app.panels if p is not self and p.active], cfg):
                 raise ValueError("其他執行中的專案已使用相同 Repository/Branch 或對話")
             if not messagebox.askyesno("確認直接續接",
@@ -836,10 +842,10 @@ class ProjectPanel:
                     or binding_conflict([p.active for p in self.app.panels if p is not self and p.active], cfg)):
                 return
             self.app.save()
-            claimed, info = self.app.ledger.claim_direct(cfg)
+            claimed, info = self.app.ledger.claim_direct(cfg, expected_turn=expected_turn)
             if not claimed:
                 self.status.set("未續接：" + info)
-                return
+                return False if info == STALE_RESPONSE else None
         except Exception:
             self.status.set("直接續接檢查或紀錄失敗；請先確認任務狀態")
             return
@@ -854,7 +860,7 @@ class ProjectPanel:
     def poll_remote_status(self):
         """Poll only an explicitly claimed Chrome handoff, with bounded lock retries."""
         if (not self.active or self.active.get("_mode") == "agent"
-                or not self.remote_status_pending):
+                or not self.remote_status_pending or self.response_applying):
             return
         now = time.monotonic()
         if now < self.remote_status_due:
@@ -892,10 +898,21 @@ class ProjectPanel:
             # cancelled transitions leave the report for explicit recovery.
             self.remote_status_pending = False
             self.status.set("已收到 Chrome 回報的 AI 狀態")
-            self.apply_status_tag(tag, source="chrome")
+            raw = self.marker_text.get()
+            self.response_applying = True
+            self.sync_marker_button()
+            try:
+                outcome = self.apply_status_tag(tag, source="chrome")
+                # An existing manual draft belongs to the preceding turn.
+                # Never carry it forward after a successful remote transition.
+                if outcome is True and self.marker_text.get() == raw:
+                    self.marker.delete(0, "end")
+            finally:
+                self.response_applying = False
+                self.sync_marker_button()
 
     def apply_marker(self):
-        if self.active and self.active.get("_mode") == "agent":
+        if self.response_applying or (self.active and self.active.get("_mode") == "agent"):
             return
         if not self.marker_text.get().strip():
             return
@@ -905,14 +922,20 @@ class ProjectPanel:
         # serializes manual/remote actions; turn/checkpoint transactions revoke
         # the competing response channel on successful transition.
         self.remote_status_pending = False
-        outcome = self.apply_status_tag(tag, source="desktop")
-        if self.marker_text.get() == raw:
-            # A definitively rejected stale marker must not remain available
-            # for a future turn. An uncertain transition keeps the input.
-            if outcome is True or outcome is False:
-                self.marker.delete(0, "end")
-            else:
-                self.marker.selection_range(0, "end")
+        self.response_applying = True
+        self.sync_marker_button()
+        try:
+            outcome = self.apply_status_tag(tag, source="desktop")
+            if self.marker_text.get() == raw:
+                # A definitively rejected stale marker must not remain available
+                # for a future turn. An uncertain transition keeps the input.
+                if outcome is True or outcome is False:
+                    self.marker.delete(0, "end")
+                else:
+                    self.marker.selection_range(0, "end")
+        finally:
+            self.response_applying = False
+            self.sync_marker_button()
 
     def apply_status_tag(self, tag, source="desktop"):
         action = response_action(tag)

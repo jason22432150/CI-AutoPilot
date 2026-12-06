@@ -10,6 +10,8 @@ from projects import limits, monitor_options
 from autopilot import normalize_repo, parse_workflow_ids
 
 PHASES = {"monitoring", "ready", "verifying", "awaiting_response", "stopped", "paused"}
+_UNCHECKED_TURN = object()
+STALE_RESPONSE = "等待確認的 AI 輪次已變更；請核對最新回覆"
 
 def binding(config):
     return json.dumps([
@@ -101,6 +103,27 @@ class Ledger:
             row = db.execute("SELECT phase FROM checkpoints WHERE binding=?",
                              (binding(config),)).fetchone()
             return row[0] if row and row[0] in PHASES else None
+        finally:
+            db.close()
+
+    @staticmethod
+    def _response_turn(db, config):
+        """Identity remains stable as an active turn becomes a reported turn."""
+        row = db.execute("""SELECT c.phase, a.turn_id, s.turn_id FROM checkpoints c
+            LEFT JOIN active_turns a ON a.binding=c.binding
+            LEFT JOIN status_inbox s ON s.binding=c.binding
+            WHERE c.binding=?""", (binding(config),)).fetchone()
+        if not row or row[0] != "awaiting_response":
+            return False, None
+        if row[1] is not None and row[2] is not None:
+            raise ValueError("Conflicting response records")
+        return True, row[1] or row[2]
+
+    def response_turn(self, config):
+        """Snapshot the pending response identity, including legacy manual turns."""
+        db = self.connect()
+        try:
+            return self._response_turn(db, config)
         finally:
             db.close()
 
@@ -320,7 +343,7 @@ class Ledger:
         finally:
             db.close()
 
-    def claim_direct(self, config):
+    def claim_direct(self, config, *, expected_turn=_UNCHECKED_TURN):
         """Reserve one explicitly confirmed non-CI handoff, preserving CI failures.
 
         The caller must confirm a fresh final CONTINUE marker with the user.
@@ -331,9 +354,11 @@ class Ledger:
         try:
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                row = db.execute("SELECT phase FROM checkpoints WHERE binding=?",
-                                 (binding(config),)).fetchone()
-                if not row or row[0] != "awaiting_response":
+                pending, turn_id = self._response_turn(db, config)
+                if expected_turn is not _UNCHECKED_TURN and (
+                        not pending or turn_id != expected_turn):
+                    return False, STALE_RESPONSE
+                if not pending:
                     return False, "沒有等待確認的 AI 回覆"
                 rounds, failures = self.counters(db, config)
                 reason = self.blocked(config, rounds, failures)

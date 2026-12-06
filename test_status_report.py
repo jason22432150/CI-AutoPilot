@@ -196,6 +196,37 @@ class TestStatusReport(unittest.TestCase):
         self.assertTrue(self._report(turn)["accepted"])
         self.assertEqual(self.db.peek_status(self.cfg), (True, "WAIT_CI"))
 
+    def test_response_identity_survives_report_and_reopen(self):
+        turn = self._claim_and_take()
+        self.assertEqual(self.db.response_turn(self.cfg), (True, turn))
+        self.assertTrue(self._report(turn, "[AUTO:CONTINUE]")["accepted"])
+        reopened = Ledger(self.path)
+        self.assertEqual(reopened.response_turn(self.cfg), (True, turn))
+        self.assertTrue(reopened.claim_direct(self.cfg, expected_turn=turn)[0])
+        pending, next_turn = reopened.response_turn(self.cfg)
+        self.assertTrue(pending)
+        self.assertNotEqual(next_turn, turn)
+        self.assertFalse(reopened.claim_direct(self.cfg, expected_turn=turn)[0])
+        self.assertEqual(reopened.budget(self.cfg)[:2], (2, 0))
+        self.assertEqual(reopened.response_turn(self.cfg), (True, next_turn))
+
+    def test_competing_direct_claims_same_turn_only_one_succeeds(self):
+        turn = self._claim_and_take()
+        self.assertTrue(self._report(turn, "[AUTO:CONTINUE]")["accepted"])
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(lambda _: Ledger(self.path).claim_direct(
+                self.cfg, expected_turn=turn)[0], range(8)))
+        self.assertEqual(sum(results), 1)
+        self.assertEqual(self.db.budget(self.cfg)[:2], (2, 0))
+        self.assertEqual(self.db.peek_status(self.cfg), (False, None))
+
+    def test_legacy_manual_snapshot_cannot_claim_new_turn(self):
+        self.db.checkpoint(self.cfg, "awaiting_response")
+        self.assertEqual(self.db.response_turn(self.cfg), (True, None))
+        self.assertTrue(self.db.claim_direct(self.cfg, expected_turn=None)[0])
+        self.assertFalse(self.db.claim_direct(self.cfg, expected_turn=None)[0])
+        self.assertEqual(self.db.budget(self.cfg)[:2], (1, 0))
+
     def test_malicious_report_schema(self):
         turn_id = self._claim_and_take()
         with self.assertRaises(ProtocolError):
