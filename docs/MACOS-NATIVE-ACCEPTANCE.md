@@ -163,7 +163,7 @@ python3.12 native_install.py install --extension-id "$EXTENSION_ID"
 - 確認 Host launcher 使用的 Python 執行檔仍存在。
 - 記錄 popup 顯示的錯誤、macOS 版本、CPU 架構及 Python 版本；不要貼出私人對話網址或憑證。
 
-## R01 驗收紀錄格式
+## Step A–F 驗收紀錄格式
 
 只回報以下非機密資訊：
 
