@@ -1,11 +1,15 @@
 import io
 import json
+import sqlite3
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from native_host import (CAPABILITIES, HEADER, HOST_NAME, MAX_FRAME, ProtocolError,
-                         expected_origin, handshake, read_frame, serve, write_frame)
+                         expected_origin, handshake, read_frame, report_status, serve, take_handoff, write_frame)
 
 EXT = "a" * 32
 ORIGIN = expected_origin(EXT)
@@ -80,3 +84,192 @@ class TestNativeHost(unittest.TestCase):
                              capture_output=True, timeout=10)
         self.assertNotEqual(bad.returncode, 0)
         self.assertEqual(bad.stdout, b"")
+
+
+class TestNativeHostLedger(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="native host ledger ")
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "receipts.sqlite3"
+        self.url = "https://chatgpt.com/c/conversation-123"
+        self.binding = "test-binding"
+        db = sqlite3.connect(self.path)
+        try:
+            db.executescript("""
+                CREATE TABLE checkpoints (
+                    binding TEXT PRIMARY KEY, phase TEXT NOT NULL
+                );
+                CREATE TABLE browser_handoffs (
+                    binding TEXT PRIMARY KEY, url TEXT NOT NULL UNIQUE,
+                    message TEXT NOT NULL, expires REAL NOT NULL
+                );
+                CREATE TABLE active_turns (
+                    binding TEXT PRIMARY KEY, turn_id TEXT NOT NULL UNIQUE,
+                    url TEXT NOT NULL, expires REAL NOT NULL
+                );
+                CREATE TABLE status_inbox (
+                    binding TEXT PRIMARY KEY, turn_id TEXT NOT NULL,
+                    url TEXT NOT NULL, tag TEXT, reported_at REAL NOT NULL
+                );
+            """)
+            db.commit()
+        finally:
+            db.close()
+
+    def execute(self, sql, params=()):
+        db = sqlite3.connect(self.path)
+        try:
+            db.execute(sql, params)
+            db.commit()
+        finally:
+            db.close()
+
+    def query(self, sql, params=()):
+        db = sqlite3.connect(self.path)
+        try:
+            return db.execute(sql, params).fetchall()
+        finally:
+            db.close()
+
+    def add_handoff(self, *, binding=None, url=None, message="請繼續", expires=None,
+                    phase="awaiting_response", turn_url=None, turn_id=None):
+        binding = binding or self.binding
+        url = url or self.url
+        turn_url = turn_url or url
+        turn_id = turn_id or ("f" * 32)
+        expiry = time.time() + 180 if expires is None else expires
+        self.execute("INSERT INTO checkpoints(binding,phase) VALUES (?,?)",
+                     (binding, phase))
+        self.execute("INSERT INTO browser_handoffs(binding,url,message,expires) VALUES (?,?,?,?)",
+                     (binding, url, message, expiry))
+        self.execute("INSERT INTO active_turns(binding,turn_id,url,expires) VALUES (?,?,?,?)",
+                     (binding, turn_id, turn_url, time.time() + 86400))
+        return turn_id
+
+    def handoff_request(self, *, url=None, request_id=None):
+        return {"version": 2, "type": "take_handoff",
+                "id": request_id or ("1" * 32), "url": url or self.url}
+
+    def status_request(self, *, url=None, turn_id=None, marker="[AUTO:WAIT_CI]",
+                       request_id=None):
+        return {"version": 2, "type": "report_status",
+                "id": request_id or ("2" * 32), "url": url or self.url,
+                "turn_id": turn_id or ("f" * 32), "marker": marker}
+
+    def test_take_handoff_claims_once_and_preserves_other_binding(self):
+        turn = self.add_handoff()
+        other = "other-binding"
+        self.add_handoff(binding=other, url="https://chatgpt.com/c/other",
+                         turn_id="e" * 32)
+        reply = take_handoff(self.path, self.handoff_request())
+        self.assertEqual(reply["handoff"], {
+            "url": self.url, "message": "請繼續", "turn_id": turn})
+        self.assertIsNone(take_handoff(self.path, self.handoff_request()))
+        self.assertEqual(self.query(
+            "SELECT binding FROM browser_handoffs"), [(other,)])
+
+    def test_take_handoff_requires_exact_awaiting_turn_and_url(self):
+        self.add_handoff(phase="monitoring")
+        self.assertIsNone(take_handoff(self.path, self.handoff_request()))
+        self.assertEqual(self.query(
+            "SELECT COUNT(*) FROM browser_handoffs")[0][0], 1)
+
+        self.execute("UPDATE checkpoints SET phase='awaiting_response'")
+        self.execute("UPDATE active_turns SET url='https://chatgpt.com/c/other'")
+        self.assertIsNone(take_handoff(self.path, self.handoff_request()))
+        self.assertEqual(self.query(
+            "SELECT COUNT(*) FROM browser_handoffs")[0][0], 1)
+
+    def test_take_handoff_expires_stale_rows_and_missing_ledger_is_read_only(self):
+        self.add_handoff(expires=time.time() - 1)
+        self.assertIsNone(take_handoff(self.path, self.handoff_request()))
+        self.assertEqual(self.query(
+            "SELECT COUNT(*) FROM browser_handoffs")[0][0], 0)
+
+        missing = Path(self.tmp.name) / "not-created.sqlite3"
+        self.assertIsNone(take_handoff(missing, self.handoff_request()))
+        self.assertFalse(missing.exists())
+
+    def test_take_handoff_invalid_payload_rolls_back_claim(self):
+        self.add_handoff(message="x" * 3000)
+        with self.assertRaises(ProtocolError):
+            take_handoff(self.path, self.handoff_request())
+        self.assertEqual(self.query(
+            "SELECT COUNT(*) FROM browser_handoffs")[0][0], 1)
+
+    def test_concurrent_handoff_claim_has_one_winner(self):
+        self.add_handoff()
+        requests = [self.handoff_request(request_id="1" * 32),
+                    self.handoff_request(request_id="3" * 32)]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            replies = list(pool.map(
+                lambda request: take_handoff(self.path, request), requests))
+        self.assertEqual(sum(reply["handoff"] is not None for reply in replies), 1)
+        self.assertEqual(self.query(
+            "SELECT COUNT(*) FROM browser_handoffs")[0][0], 0)
+
+    def test_report_status_binds_turn_and_accepts_only_once(self):
+        turn = self.add_handoff()
+        request = self.status_request(turn_id=turn)
+        reply = report_status(self.path, request)
+        self.assertTrue(reply["accepted"])
+        self.assertEqual(self.query(
+            "SELECT turn_id,url,tag FROM status_inbox"),
+            [(turn, self.url, "WAIT_CI")])
+        self.assertEqual(self.query("SELECT COUNT(*) FROM active_turns")[0][0], 0)
+        self.assertFalse(report_status(self.path, request)["accepted"])
+        self.assertEqual(self.query(
+            "SELECT COUNT(*) FROM status_inbox")[0][0], 1)
+
+    def test_report_status_rejects_wrong_turn_or_conversation_without_consuming(self):
+        turn = self.add_handoff()
+        wrong_turn = self.status_request(turn_id="a" * 32)
+        wrong_url = self.status_request(turn_id=turn,
+                                        url="https://chatgpt.com/c/other")
+        self.assertFalse(report_status(self.path, wrong_turn)["accepted"])
+        self.assertFalse(report_status(self.path, wrong_url)["accepted"])
+        self.assertEqual(self.query("SELECT COUNT(*) FROM active_turns")[0][0], 1)
+        self.assertTrue(report_status(
+            self.path, self.status_request(turn_id=turn))["accepted"])
+
+    def test_report_status_unknown_marker_is_stored_as_null_fail_closed(self):
+        turn = self.add_handoff()
+        request = self.status_request(turn_id=turn, marker="not an AUTO marker")
+        self.assertTrue(report_status(self.path, request)["accepted"])
+        self.assertEqual(self.query("SELECT tag FROM status_inbox"), [(None,)])
+
+    def test_report_status_expired_turn_is_rejected_and_removed(self):
+        turn = "f" * 32
+        self.execute("INSERT INTO checkpoints(binding,phase) VALUES (?,?)",
+                     (self.binding, "awaiting_response"))
+        self.execute("INSERT INTO active_turns(binding,turn_id,url,expires) VALUES (?,?,?,?)",
+                     (self.binding, turn, self.url, time.time() - 1))
+        self.assertFalse(report_status(
+            self.path, self.status_request(turn_id=turn))["accepted"])
+        self.assertEqual(self.query("SELECT COUNT(*) FROM active_turns")[0][0], 0)
+
+    def test_concurrent_status_reports_have_one_winner(self):
+        turn = self.add_handoff()
+        requests = [self.status_request(turn_id=turn, request_id="2" * 32),
+                    self.status_request(turn_id=turn, request_id="4" * 32)]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            replies = list(pool.map(
+                lambda request: report_status(self.path, request), requests))
+        self.assertEqual(sum(reply["accepted"] for reply in replies), 1)
+        self.assertEqual(self.query("SELECT COUNT(*) FROM status_inbox")[0][0], 1)
+
+    def test_status_report_missing_ledger_is_read_only(self):
+        missing = Path(self.tmp.name) / "not-created.sqlite3"
+        self.assertFalse(report_status(
+            missing, self.status_request())["accepted"])
+        self.assertFalse(missing.exists())
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX symlinks")
+    def test_host_refuses_symlink_ledger_path(self):
+        link = Path(self.tmp.name) / "ledger-link.sqlite3"
+        link.symlink_to(self.path)
+        with self.assertRaises(ProtocolError):
+            take_handoff(link, self.handoff_request())
+        with self.assertRaises(ProtocolError):
+            report_status(link, self.status_request())
+        self.assertEqual(self.query("SELECT COUNT(*) FROM browser_handoffs")[0][0], 0)
