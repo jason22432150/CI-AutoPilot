@@ -511,6 +511,8 @@ class ProjectPanel:
             messagebox.showerror("重設失敗", str(exc))
 
     def start(self, confirmed_response=False):
+        # Response outcome: True=committed, False=definitively stale,
+        # None=cancelled or failed/uncertain; retain input in the latter case.
         if self.active and self.active.get("_mode") == "agent":
             return
         cfg = self.config()
@@ -527,7 +529,7 @@ class ProjectPanel:
             phase = self.app.ledger.load_checkpoint(cfg)
             if confirmed_response and phase != "awaiting_response":
                 self.status.set("沒有等待確認的 AI 回覆；未套用 WAIT_CI")
-                return
+                return False
             if not confirmed_response and phase == "awaiting_response":
                 self.status.set("尚未確認上次 AI 回覆；請先輸入狀態標記，或明確停止任務")
                 return
@@ -820,7 +822,7 @@ class ProjectPanel:
             limits(cfg)
             if self.app.ledger.load_checkpoint(cfg) != "awaiting_response":
                 self.status.set("沒有等待確認的 AI 回覆；不會直接續接")
-                return
+                return False
             if binding_conflict([p.active for p in self.app.panels if p is not self and p.active], cfg):
                 raise ValueError("其他執行中的專案已使用相同 Repository/Branch 或對話")
             if not messagebox.askyesno("確認直接續接",
@@ -903,9 +905,14 @@ class ProjectPanel:
         # serializes manual/remote actions; turn/checkpoint transactions revoke
         # the competing response channel on successful transition.
         self.remote_status_pending = False
-        if self.apply_status_tag(tag, source="desktop"):
-            if self.marker_text.get() == raw:
+        outcome = self.apply_status_tag(tag, source="desktop")
+        if self.marker_text.get() == raw:
+            # A definitively rejected stale marker must not remain available
+            # for a future turn. An uncertain transition keeps the input.
+            if outcome is True or outcome is False:
                 self.marker.delete(0, "end")
+            else:
+                self.marker.selection_range(0, "end")
 
     def apply_status_tag(self, tag, source="desktop"):
         action = response_action(tag)
@@ -913,7 +920,7 @@ class ProjectPanel:
         if action == "stop":
             if not self.stop():
                 self.status.set("已停止本機調度，但狀態保存或撤銷失敗；請核對待處理回報，勿重複送出")
-                return False
+                return None
             self.status.set("已停止：" + prefix + (tag or "無法辨識 AI 狀態"))
             if tag != "COMPLETED":
                 self.alert("任務需要確認", "AI 已要求停止或狀態無法辨識")

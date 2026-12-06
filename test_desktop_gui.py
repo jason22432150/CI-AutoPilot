@@ -398,11 +398,13 @@ class TestDesktopGUI(unittest.TestCase):
             panel.marker.insert(0, "[AUTO:CONTINUE]")
             panel.apply_marker()
             ask.assert_not_called()
+            self.assertEqual(panel.marker_text.get(), "")
             self.app.ledger.checkpoint(self.cfg, "awaiting_response")
             panel.marker.insert(0, "[AUTO:CONTINUE]")
             panel.apply_marker()
             ask.assert_called_once()
             browser.assert_not_called()
+            self.assertEqual(panel.marker_text.get(), "[AUTO:CONTINUE]")
         self.assertEqual(self.app.ledger.budget(self.cfg)[:2], (0, 0))
         self.assertEqual(self.app.ledger.load_checkpoint(self.cfg), "awaiting_response")
         self.assertFalse(self.errors)
@@ -417,6 +419,7 @@ class TestDesktopGUI(unittest.TestCase):
                 panel.apply_marker()
                 self.assertEqual(ledger.load_checkpoint(self.cfg), phase)
                 self.assertIsNone(panel.active)
+                self.assertEqual(panel.marker_text.get(), "")
             thread.assert_not_called()
             ledger.checkpoint(self.cfg, "awaiting_response")
             panel.marker.insert(0, "[AUTO:WAIT_CI]")
@@ -430,6 +433,7 @@ class TestDesktopGUI(unittest.TestCase):
             self.assertIs(panel.cancel, cancel)
             self.assertFalse(cancel.is_set())
             thread.return_value.start.assert_called_once()
+            self.assertEqual(panel.marker_text.get(), "")
         self.assertFalse(self.errors)
 
     def test_wait_ci_atomic_transition_failure_keeps_state(self):
@@ -562,6 +566,31 @@ class TestDesktopGUI(unittest.TestCase):
             thread.assert_not_called()
         self.assertEqual(panel.marker_text.get(), "[AUTO:WAIT_CI]")
         self.assertFalse(panel.remote_status_pending)
+        self.assertEqual(self.app.ledger.peek_status(self.cfg), (True, "WAIT_CI"))
+
+    def test_manual_stop_failure_retains_marker_and_pending_report(self):
+        panel = self._pending_chrome_status("[AUTO:COMPLETED]")
+        panel.marker.insert(0, "[AUTO:COMPLETED]")
+        with patch.object(self.app.ledger, "checkpoint",
+                          side_effect=sqlite3.OperationalError("busy")), patch.object(
+                              panel, "alert") as alert:
+            panel.apply_marker()
+            alert.assert_not_called()
+        self.assertEqual(panel.marker_text.get(), "[AUTO:COMPLETED]")
+        self.assertEqual(self.app.ledger.peek_status(self.cfg), (True, "COMPLETED"))
+        self.assertIsNone(panel.active)
+
+    def test_manual_marker_checkpoint_read_failure_preserves_input(self):
+        panel = self._pending_chrome_status()
+        panel.marker.insert(0, "[AUTO:CONTINUE]")
+        with patch.object(self.app.ledger, "load_checkpoint",
+                          side_effect=sqlite3.OperationalError("busy")), patch(
+                              "desktop.messagebox.askyesno") as ask, patch(
+                              "desktop.webbrowser.open") as browser:
+            panel.apply_marker()
+            ask.assert_not_called()
+            browser.assert_not_called()
+        self.assertEqual(panel.marker_text.get(), "[AUTO:CONTINUE]")
         self.assertEqual(self.app.ledger.peek_status(self.cfg), (True, "WAIT_CI"))
 
     def test_remote_wait_ci_transition_clears_report_once(self):
