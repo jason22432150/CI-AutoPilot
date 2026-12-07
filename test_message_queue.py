@@ -205,7 +205,7 @@ class TestMessageQueue(unittest.TestCase):
         for kind in ("safe_ready", "response_completed", "ci_success",
                      "ci_failure", "task_accepted", "human_confirmed"):
             with self.subTest(kind=kind):
-                q = self.other(id=kind, url="https://chatgpt.com/c/" + kind)
+                q = self.other(id=kind, url="https://chatgpt.com/c/" + kind.replace("_", "-"))
                 a = q.enqueue("a", trigger_kind=kind, trigger_payload="event-1")
                 self.assertIsNone(q.reserve_next())
                 gate = MockGate(q.scope.binding, q.scope.conversation_key,

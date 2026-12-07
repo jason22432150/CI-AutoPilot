@@ -228,3 +228,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 - M03-T03-R01 SHA 640b8ca541cdd3404ba5dd90146a1a1923fc6012：CI #129 (47755352789, push) / #130 (47755358258, pull_request) 均成功，6/6 jobs；attempt 未取得。核心 6/60，M03 3/7。
 - 使用既有 priority、trigger_kind、trigger_payload 欄位，不改 schema。優先級 -100 至 100，同級 FIFO；高優先級條件未滿足時不跳過。條件以離線 MockGate 綁定 scope、conversation、item、kind、correlation key，要求安全就緒及條件滿足，未知條件拒絕。manual 保留原本離線 API。
 - MockGate 不是可信遠端證據，沒有連線、實際派發、證據時效驗證或真實 CI/回覆驗證；正式整合仍阻礙。新增四項回歸測試，尚未執行，等待本 commit CI。下一任務 M03-T05。
+
+## M03-T04-R02 — 修正離線條件測試 fixture
+- R01 SHA 13456fde02f2312b0554d3a4269b4f2dd1439f82：CI #131 (47755776753, push) / #132 (47755783348, pull_request)，六個 Job 均在 Unit tests 失敗；attempt 未取得。Linux 日誌 250 tests, errors=6, skipped=30；六個子測試均因 conversation ID 包含底線被 canonical_url 拒絕，尚未進入條件驗證。
+- 僅將六種 trigger kind 的 fixture URL 中底線替換為連字號，保留原有條件測試、正式 URL 驗證及安全限制。未修改正式程式或 CI；本修訂測試待 CI。核心 6/60，M03 3/7；下一任務仍為 M03-T05，須先驗收本任務。
