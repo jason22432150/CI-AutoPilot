@@ -160,7 +160,46 @@ M02-T03-R01 SHA be1d921ae2a02620a9d8ad300979ad2ea1c97cd0：Cross-platform CI #11
 ### 結論與停止條件
 截至查閱日，尚未找到同時滿足外部 CI 觸發、原指定 Chat thread、可靠送出及可靠終止訊號的已驗證官方契約。M02-T04 文件研究及驗收矩陣完成，技術驗收 BLOCKED，不計入完成。保留現有 Native Messaging 人工模式，不建立排程、不切換 Work、不新增 API 成本、不操作正式對話。M02-T05 評估權限與條款，M02-T06 必須給出明確可行/不可行決策與可獨立驗證的原型範圍；若條件不成立，不反覆增加無法解除阻礙的文件修訂。需使用者批准的替代路線另行列出；不擅自改變原需求。
 
+## M02-T05-R01 — 權限、服務條款與資料安全評估（2026-12-07）
+
+M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #119 / 47725639721 / push、#120 / 47725646283 / PR #2，均三平台 3/3 success；本次查詢未提供 run attempt。M02-T04 的指定既有對話送出與可信完成訊號仍 BLOCKED。
+
+### 官方規範及適用範圍
+- [OpenAI 個人服務使用條款](https://openai.com/policies/terms-of-use/)：個人 ChatGPT 不得自動／程式化擷取資料或輸出，不得繞過額度、存取限制或保護措施，亦不得共享登入憑證。官方授權介面應依其專屬文件及條款使用。API／企業服務另適用其 [Services Agreement](https://openai.com/policies/services-agreement/) 等適用契約；不以其他產品的能力推定一般 Chat 網頁的授權。
+- [自訂 MCP 連線](https://help.openai.com/zh-hant/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)：官方列明 Business、Enterprise/Edu 網頁版的完整 MCP 支援；Pro 自訂 MCP 為 read/fetch。未建立 Plus 個人帳戶自訂寫入工具的證據；實際帳號、地區、模式、管理員、工具及提供者權限須分別確認。安裝 plugin 或取得 OAuth 授權不等於所有動作均獲准。
+- [App permissions](https://help.openai.com/en/articles/20001495-managing-app-permissions-in-chatgpt)、[Connected apps](https://help.openai.com/en/articles/11487775-connected-apps-in-chatgpt)：尊重使用者核准、workspace 限制及外部服務授權；提供者另有資料處理規範。不得偽裝唯讀、代按核准或以自動化迴避確認。
+- [Plugin security & privacy](https://developers.openai.com/plugins/guides/security-privacy)、[Plugin guidelines](https://developers.openai.com/plugins/plugin-guidelines)、[Authentication](https://developers.openai.com/plugins/build/auth)：最小權限、窄化 schema、每次授權核對、資料保留與刪除政策、日誌遮蔽、提示注入防護。若日後引入 MCP，採文件化 OAuth 流程，不索取使用者密碼、API key、Cookie 或完整聊天紀錄。傳輸層驗證與使用者身分／資源授權不可互相替代。
+- [Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)、[Declare permissions](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions)、[Storage](https://developer.chrome.com/docs/extensions/reference/api/storage)：限定必要 manifest 權限、單一 allowed_origins，敏感資料不置於持久化 extension storage。Chrome 原點限制不代表能隔離同一 OS 使用者下所有惡意程序。
+- [GitHub fine-grained PAT permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)、[Workflow runs](https://docs.github.com/en/rest/actions/workflow-runs)：CI 監控按實際查詢 endpoint 使用限定 repository 的 Actions:read、Contents:read 等必要唯讀權限；不因開發 agent 可寫入 GitHub 就授予監控程式 repo write、workflow write 或管理員權限。監控程式與開發 agent 的授權分開。
+
+查閱日期：2026-12-07。上述為技術與條款適用性評估，非法律意見、帳戶權限實測或對任一第三方產品的違規認定。
+
+### 資料流與現行實作抽查
+固定 feature SHA 67b9b2ab3be8f4ceade4817a5bfc284bb556586b，抽查 manifest.json、turn-storage.ts、projects.py、ledger.py、native_install.py、native_host.py。
+| 區域 | 允許的資料及現況 | 限制與後續要求 |
+|---|---|---|
+| Desktop / GitHub API | repo、branch、workflow、SHA、run ID/number/attempt、conclusion；本機 gh 或環境授權 | Token 不傳給瀏覽器或 MCP；必要 TLS 驗證不關閉，日誌遮蔽，拒絕超出 repository 的操作 |
+| Chrome Extension 0.1.4 | 現行 storage、clipboardWrite、nativeMessaging；host_permissions 僅 https://chatgpt.com/*；無 content scripts、scripting、cookies、全域 tabs | 僅明確人工領取、複製、導航、回報；維持現有權限基線，任何新權限另作需求與同意評估 |
+| 本機設定與 Extension storage | 設定 JSON 保存綁定、對話 URL、提示及既有 agent 設定；Chrome 分對話儲存 turn_id 和 URL、最近設定 | projects.py 使用 mkstemp、fsync、replace；不宣稱靜態加密或完整跨平台 ACL 保護；提示與 URL 可能敏感，不填憑證、不匯出未遮蔽資料 |
+| Native Host／SQLite | ledger 包含 binding、receipts、budgets、checkpoints、handoffs、active_turns、status_inbox；Host 以既定 ledger 路徑操作，handoff 180 秒、turn admission 24 小時 | Host 安裝檔有 0600/0700 與精確原點限制；SQLite connect 路徑未見獨立加密或統一強制檔案 ACL；須驗證 DB、journal/WAL、備份與同帳號威脅。TTL 是接收期限，不保證立即清除磁碟殘留，accepted pending report 可跨期限保存供人工復原 |
+| 候選 MCP | 僅必要的 opaque binding_id、turn_id、task_id、event_id、AUTO 與驗證用平台 metadata | 不傳原始 URL、完整對話、GitHub 憑證、任意命令。每次驗證 principal/scope/binding/session/turn；回報先隔離，不因工具成功或 metadata 判定完整回覆。無實作、無外部連線 |
+
+資料保留：現有 SQLite 收據用於去重及復原，不任意刪除或重設；目前未確認完整保留期限、備份 ACL、加密及安全刪除能力。候選外部服務需在開通前明定最短合理保留、撤權及刪除流程，與本機防重播證據分離；不為通過測試而刪除有效收據。新服務、額外成本與資料出境範圍須先取得同意。不將本機儲存描述成端對端加密或同 UID 隔離。
+
+### 安全驗收追蹤（不新增任務編號）
+| 編號 | 驗收重點 | 歸屬 |
+|---|---|---|
+| S01 | 實際帳戶、模式、受支援平台與最小權限；拒絕核准與撤權立即停止新派發 | M02-T06／M04-T05 |
+| S02 | manifest 與 Host 安裝檔、原點、版本、schema、限長、未知命令與錯誤對話 | M01-T04／M10-T01 |
+| S03 | 測試設定、SQLite、journal/WAL、備份的權限與資料殘留；記錄各 OS 差異；不破壞收據或用弱化安全設定修正 | M10-T01–T04 |
+| S04 | 以假 secret 驗證日誌、通知、交接、匯出及錯誤回傳無憑證或完整聊天紀錄；無正式憑證測試 | M09-T04／M10-T01 |
+| S05 | 若核准 MCP：錯 scope、錯帳戶、錯 session、重放、提示注入、逾時、停止及重啟；候選報告不得越權派發 | M02-T06／M04-T06／M05-T07 |
+| S06 | 廣告控制 M08-T07 只依已記錄的選配邊界，先驗證官方控制可用性與適用條款；不得攔截服務、偽造互動或繞過限制 | M08-T07 |
+
+### 決策與狀態
+本次完成 M02-T05 的文件評估與驗收追蹤，等待本 commit CI。未進行完整資安稽核或真實帳戶測試，不新增權限、不修改程式、不建立 plugin/server、不改動帳戶或付費方案。M02-T05 的文件型驗收與 M02-T02/T03/T04 的實際整合驗收分離；本次 CI 確認前不增加核心完成計數。下一任務 M02-T06 必須明確作出技術決策，避免重複撰寫同類研究文件；原需求無支援證據時維持人工模式，僅考慮可隔離驗證的本機原型，不擅自改採獨立 AI Session。
+
 ## 下一步
-- M01-T04：仍待固定版本真實 Chrome A–H 驗收；M01-T03/T05 保留。
-- M02-T04-R01 本次 CI 待確認；M02-T05-R01 權限、服務條款及資料範圍評估。其後 M02-T06 作技術決策；未通過關卡不啟用無人值守。
-- 核心 2/60（3.33%），M01 2/5（40%），M02 0/6，選配 0/1；文件研究不代替正式驗收。
+- M01-T04：等待真實 macOS Chrome A–H 驗收；M01-T03/T05 保留。
+- M02-T05-R01：本次 CI 待確認；M02-T06-R01 技術決策與原型範圍。若必要權限／介面未證實，標記 BLOCKED；不得啟用無人值守。重大變更另請使用者決定。
+- 核心 2/60（3.33%），M01 2/5（40%），M02 0/6，選配 0/1；M02-T05 文件驗收待 CI。
