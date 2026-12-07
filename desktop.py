@@ -10,6 +10,9 @@ from pathlib import Path
 import webbrowser
 from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay, normalize_repo, parse_workflow_ids, workflow_summary, branch_advice
 from ledger import Ledger
+from message_queue import MessageQueue
+from queue_schema import QueueSchema, QueueMigrationError
+from queue_panel import QueuePanel
 from native_host import canonical_url
 from notifications import notify
 from app_icon import tk_icon
@@ -150,7 +153,22 @@ class ProjectPanel:
         self.log = tk.Text(frame, height=5, state="disabled")
         self.log.grid(row=9, column=0, columnspan=2, sticky="nsew")
         frame.rowconfigure(9, weight=1)
+        ttk.Button(frame, text="本機智慧佇列（實驗）", command=self.show_queue).grid(
+            row=14, column=0, columnspan=2, sticky="w", pady=4)
         self.restore_hint(self.config())
+
+    def show_queue(self):
+        try:
+            cfg = self.config()
+            path = self.app.config_path.with_name("message-queue.sqlite3")
+            queue = MessageQueue(path, cfg)
+            # Dedicated file only. Never migrate the receipt ledger.
+            if not path.exists():
+                QueueSchema(path).migrate()
+            return QueuePanel(self.frame, queue)
+        except (ValueError, OSError, sqlite3.Error, QueueMigrationError) as exc:
+            messagebox.showerror("無法開啟佇列", str(exc), parent=self.frame)
+            return None
 
     def agent_dialog(self):
         if self.active:

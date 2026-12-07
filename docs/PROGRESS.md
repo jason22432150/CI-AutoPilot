@@ -242,3 +242,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 - M03-T05-R01 SHA 5d75de5be79b1c0dc4807fbdb90590f815547ec1：CI #135 (47768665906, push) / #136 (47768672976, pull_request) 均成功，6/6 jobs；attempt 未取得。核心 8/60，M03 5/7（離線驗收）。
 - 沿用原子領取及對話唯一 in-flight 索引。新增顯式 recover_interrupted、mark_timeout、unresolved；只將 reserved 改為 send_uncertain，保留對話鎖與資料，不推斷未送出、不重播、不釋放；submitted/awaiting_response/terminal 不改動。復原僅供已停止舊 writer 的離線 fixture 呼叫，未自動接入啟動流程。逾時由呼叫者報告，未建立計時器或可信遠端證據。
 - 新增五項離線測試：重啟、逾時、跨專案、已知狀態保留、並行復原。未執行本地測試，等待 CI。正式派發與跨機制排他仍未驗證；下一任務 M03-T07。
+
+## M03-T07-R01 — 本機佇列 GUI（第一批）
+- M03-T06-R01 af57aa8a52a4e27945587fdbc51cc10b6ce928e5：CI #137 (47771252079 push) / #138 (47771260485 pull_request) 均成功，6/6 jobs；attempt 未取得。核心 9/60，M03 6/7。
+- 新增獨立 Tk 視窗、專案入口、唯讀 metadata、手動新增/編輯/取消/排序/暫停/恢復；使用設定檔同目錄獨立 message-queue.sqlite3，不遷移 Ledger。僅本機管理，不接派發。新增隔離 GUI 測試；尚未執行本地測試，等待 CI。刪除、清除及完整生命週期 GUI 驗收仍待完成；不增加完成計數。

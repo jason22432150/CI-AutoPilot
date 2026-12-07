@@ -36,6 +36,31 @@ class TestDesktopGUI(unittest.TestCase):
         except tk.TclError:
             pass
 
+    def test_local_queue_panel_isolation(self):
+        panel = self.app.panels[0]
+        window = panel.show_queue()
+        self.assertIsNotNone(window)
+        self.addCleanup(window.window.destroy)
+        first = window.queue.enqueue("first", priority=5)
+        second = window.queue.enqueue("second")
+        window.refresh()
+        self.assertEqual(window.view.get_children(), (first, second))
+        window.view.selection_set(second)
+        window.move(-1)
+        window.refresh()
+        self.assertEqual(window.view.get_children(), (second, first))
+        window.queue.pause()
+        window.refresh()
+        self.assertEqual(window.status.get(), "已暫停")
+        self.app.add(new_project(dict(repo="owner/other", ids="1",
+                                      url="https://chatgpt.com/c/def")))
+        other = self.app.panels[-1].show_queue()
+        self.assertIsNotNone(other)
+        self.addCleanup(other.window.destroy)
+        self.assertEqual(other.view.get_children(), ())
+        self.assertFalse(other.queue.is_paused())
+        self.assertFalse(self.errors)
+
     def test_widgets_and_multi_project(self):
         self.assertEqual(len(self.app.panels), 1)
         self.app.add(new_project(dict(repo="owner/other")))

@@ -59,6 +59,15 @@ class QueueItem:
     state: str
 
 
+@dataclass(frozen=True)
+class QueueDetail:
+    item_id: str
+    prompt: str
+    state: str
+    priority: int
+    trigger_kind: str
+
+
 class MessageQueue:
     def __init__(self, path, config):
         self.path = Path(path)
@@ -101,6 +110,15 @@ class MessageQueue:
                 VALUES (?,?,?,?,?,?,?,?)""", (item_id, self.scope.binding,
                                          self.scope.conversation_key, prompt, position, priority, trigger_kind, trigger_payload))
         return item_id
+
+    def details(self):
+        """Read scoped display metadata without changing queue state."""
+        with closing(self._connect()) as db:
+            rows = db.execute("""SELECT item_id,prompt,state,priority,trigger_kind
+                FROM queue_items WHERE binding=? AND conversation_key=?
+                ORDER BY position,item_id""",
+                (self.scope.binding, self.scope.conversation_key)).fetchall()
+            return [QueueDetail(*row) for row in rows]
 
     def items(self):
         with closing(self._connect()) as db:
