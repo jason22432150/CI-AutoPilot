@@ -1,7 +1,7 @@
 """Offline durable reservation fence. No remote dispatch or recovery authorization."""
 from contextlib import closing, contextmanager
 import sqlite3
-from ai_events import TurnScope
+from ai_events import TurnScope, AIState
 from ai_turns import TurnGate
 
 
@@ -15,22 +15,34 @@ class DurableTurns:
     def __init__(self, path):
         self.path = str(path)
         with self._transaction() as db:
-            tables = {r[0] for r in db.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
-            if not tables:
-                db.execute("""CREATE TABLE offline_turn_fence (
+            objects = self._objects(db)
+            if not objects:
+                db.execute(self._TABLE_SQL)
+                db.execute(self._INDEX_SQL)
+            self._validate(db)
+
+    _TABLE_SQL = """CREATE TABLE offline_turn_fence (
                     binding TEXT NOT NULL, conversation TEXT NOT NULL, turn TEXT NOT NULL,
                     state TEXT NOT NULL CHECK(state IN ('reserved','consumed','blocked','stopped')),
-                    PRIMARY KEY(binding,conversation,turn))""")
-                db.execute("""CREATE UNIQUE INDEX offline_turn_active
-                    ON offline_turn_fence(conversation) WHERE state != 'consumed'""")
-            elif tables != {"offline_turn_fence"}:
-                raise ValueError("Dedicated fixture database required")
-            else:
-                columns = {r[1] for r in db.execute("PRAGMA table_info(offline_turn_fence)")}
-                indexes = {r[1] for r in db.execute("PRAGMA index_list(offline_turn_fence)")}
-                if columns != {"binding","conversation","turn","state"} or "offline_turn_active" not in indexes:
-                    raise ValueError("Invalid fixture schema")
+                    PRIMARY KEY(binding,conversation,turn))"""
+    _INDEX_SQL = """CREATE UNIQUE INDEX offline_turn_active
+                    ON offline_turn_fence(conversation) WHERE state != 'consumed'"""
+
+    @staticmethod
+    def _objects(db):
+        return {(kind, name): sql for kind, name, sql in db.execute(
+            "SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")}
+
+    @classmethod
+    def _validate(cls, db):
+        # Only the exact dedicated fixture schema is supported. Do not
+        # normalize quoted literals or silently repair unexpected DDL.
+        expected = {("table", "offline_turn_fence"): cls._TABLE_SQL,
+                    ("index", "offline_turn_active"): cls._INDEX_SQL}
+        if cls._objects(db) != expected:
+            raise ValueError("Invalid or foreign fixture schema")
+        if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise ValueError("Fixture integrity check failed")
 
     @contextmanager
     def _transaction(self):
@@ -49,6 +61,7 @@ class DurableTurns:
         key = self._key(scope)
         gate = TurnGate()
         with self._transaction() as db:
+            self._validate(db)
             try:
                 db.execute("INSERT INTO offline_turn_fence VALUES (?,?,?,'reserved')", key)
             except sqlite3.IntegrityError:
@@ -58,12 +71,14 @@ class DurableTurns:
 
     def state(self, scope):
         with self._transaction() as db:
+            self._validate(db)
             row = db.execute("SELECT state FROM offline_turn_fence WHERE binding=? AND conversation=? AND turn=?",
                              self._key(scope)).fetchone()
             return row[0] if row else None
 
     def _finish(self, scope, state):
         with self._transaction() as db:
+            self._validate(db)
             return db.execute("""UPDATE offline_turn_fence SET state=?
                 WHERE binding=? AND conversation=? AND turn=? AND state='reserved'""",
                 (state, *self._key(scope))).rowcount == 1
@@ -80,7 +95,11 @@ class DurableTurn:
         with self._lock:
             if self._store.state(self._scope) != "reserved":
                 return False
-            return self._gate.observe(event, sequence)
+            accepted = self._gate.observe(event, sequence)
+            if accepted and self._gate.state in (AIState.STOPPED, AIState.BLOCKED):
+                state = "stopped" if self._gate.state is AIState.STOPPED else "blocked"
+                return self._store._finish(self._scope, state)
+            return accepted
 
     def consume(self, scope, completion_id, text):
         with self._lock:

@@ -274,3 +274,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M04-T06-R01 — 離線多對話與持久化 fence
 - M04-T05-R01 9ad9a0276b30e3210c8cc8bd5c9898436c77982a：CI #151 (47818130787 push) / #152 (47818149240 pull_request) 均 success，6/6 jobs；attempt 未取得。核心 15/60，M04 5/6。
 - 新增獨立 fixture SQLite reservation fence，BEGIN IMMEDIATE、同對話未完成唯一索引、輪次永久去重；重啟保留 reserved/blocked/stopped，不自動解除；僅 CONTINUE/WAIT_CI fixture 消費釋放對話，先提交再回傳 marker。七項整合測試涵蓋多對話、競爭、重啟、遲到、停止、終止標記、既有資料庫拒絕。未接 Ledger/GUI 或正式派發；無真實證據認證、故障原因持久化、人工復原或完整 schema 防篡改，後續仍需驗證。未執行本機測試，等待 CI，不先計入完成。
+
+## M04-T06-R02 — 持久化安全補強
+- R01 cbec421cd2031e124fe496261452e42987b8ee75：CI #153 (47823703127 push) / #154 (47823714844 pull_request) 均 success，6/6 jobs；attempt 未取得。核心 15/60，M04 5/6，待補強驗收。
+- 限定原始 fixture DDL，交易內核對 table/index 定義及 quick_check，拒絕錯誤主鍵、索引與額外物件；本機 terminal observation 持久化。新增六項測試：spawn 跨程序競爭、錯誤索引、錯誤主鍵、異常競爭、寫入失敗、終止事件。沒有 migration、正式資料庫寫入、遠端派發或自動解鎖。異常詳細原因仍未持久化；本機 schema 檢查非防惡意資料修改。未執行本機測試，等待 CI。

@@ -1,10 +1,19 @@
 import tempfile
+import multiprocessing
+import sqlite3
+from contextlib import closing
+from unittest.mock import patch
 import unittest
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from ai_events import TurnScope, Observation, Source, EventKind
 from ai_faults import FaultKind
 from ai_turn_store import DurableTurns
+
+
+def _process_reserve(args):
+    path, scope = args
+    return DurableTurns(path).begin(scope) is not None
 
 
 class TestDurableTurns(unittest.TestCase):
@@ -92,3 +101,54 @@ class TestDurableTurns(unittest.TestCase):
         with closing(sqlite3.connect(path)) as db:
             self.assertEqual(db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall(),
                              [("legacy",)])
+
+    def test_spawn_process_reservation_race(self):
+        scopes = [TurnScope(str(i), "process-shared", str(i)) for i in range(6)]
+        with multiprocessing.get_context("spawn").Pool(3) as pool:
+            results = pool.map_async(_process_reserve, [(self.path, s) for s in scopes]).get(60)
+        self.assertEqual(results.count(True), 1)
+
+    def test_wrong_index_rejected_even_after_open(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("DROP INDEX offline_turn_active")
+            db.execute("CREATE INDEX offline_turn_active ON offline_turn_fence(conversation)")
+            db.commit()
+        with self.assertRaises(ValueError):
+            DurableTurns(self.path)
+        with self.assertRaises(ValueError):
+            self.store.begin(self.a)
+
+    def test_wrong_primary_key_rejected(self):
+        path = Path(self.tmp.name) / "wrong.sqlite"
+        with closing(sqlite3.connect(path)) as db:
+            db.execute(DurableTurns._TABLE_SQL.replace(
+                "PRIMARY KEY(binding,conversation,turn)", "PRIMARY KEY(turn)"))
+            db.execute(DurableTurns._INDEX_SQL)
+            db.commit()
+        with self.assertRaises(ValueError):
+            DurableTurns(path)
+
+    def test_fault_races_consumption(self):
+        a = self.store.begin(self.a)
+        self.complete(a, self.a)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fault = pool.submit(a.report_fault, self.a, FaultKind.NETWORK)
+            consume = pool.submit(a.consume, self.a, "done", "[AUTO:CONTINUE]")
+            self.assertNotEqual(fault.result(), consume.result() is not None)
+        self.assertIn(self.store.state(self.a), ("blocked", "consumed"))
+
+    def test_failed_finish_does_not_return_or_replay_marker(self):
+        a = self.store.begin(self.a)
+        self.complete(a, self.a)
+        with patch.object(self.store, "_finish", side_effect=sqlite3.OperationalError("fixture write failure")):
+            with self.assertRaises(sqlite3.OperationalError):
+                a.consume(self.a, "done", "[AUTO:CONTINUE]")
+        self.assertIsNone(a.consume(self.a, "done", "[AUTO:CONTINUE]"))
+        self.assertEqual(self.store.state(self.a), "reserved")
+        self.assertIsNone(DurableTurns(self.path).begin(self.a))
+
+    def test_terminal_observation_persists(self):
+        a = self.store.begin(self.a)
+        event = Observation(self.a, "blocked", Source.LOCAL, EventKind.BLOCKED)
+        self.assertTrue(a.observe(event, 1))
+        self.assertEqual(DurableTurns(self.path).state(self.a), "blocked")
