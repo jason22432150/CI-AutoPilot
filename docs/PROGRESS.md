@@ -237,3 +237,8 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 - M03-T04-R02 SHA 95d7ae9099e9bf6de69d14fde677baab3b82655b：CI #133 (47760630821, push) / #134 (47760639295, pull_request) 均成功，6/6 jobs；attempt 未取得。核心 7/60，M03 4/7（離線驗收）。
 - 新增 pause/resume/is_paused、cancel、clear_pending；持久化暫停，恢復不派發，下一次領取仍重新核對條件。取消與清除僅將 pending 標記 cancelled，保留紀錄及 in-flight 證據，無遠端取消。全部寫入使用 BEGIN IMMEDIATE，維持 scope 隔離。
 - 新增五項測試：暫停持久化、恢復條件重驗、取消範圍、清除保留不確定證據、並行取消/領取。未執行本地測試，等待 CI。MockGate 時效與正式證據驗證仍未實作；下一任務 M03-T06。
+
+## M03-T06-R01 — 去重、逾時、重啟復原（離線）
+- M03-T05-R01 SHA 5d75de5be79b1c0dc4807fbdb90590f815547ec1：CI #135 (47768665906, push) / #136 (47768672976, pull_request) 均成功，6/6 jobs；attempt 未取得。核心 8/60，M03 5/7（離線驗收）。
+- 沿用原子領取及對話唯一 in-flight 索引。新增顯式 recover_interrupted、mark_timeout、unresolved；只將 reserved 改為 send_uncertain，保留對話鎖與資料，不推斷未送出、不重播、不釋放；submitted/awaiting_response/terminal 不改動。復原僅供已停止舊 writer 的離線 fixture 呼叫，未自動接入啟動流程。逾時由呼叫者報告，未建立計時器或可信遠端證據。
+- 新增五項離線測試：重啟、逾時、跨專案、已知狀態保留、並行復原。未執行本地測試，等待 CI。正式派發與跨機制排他仍未驗證；下一任務 M03-T07。

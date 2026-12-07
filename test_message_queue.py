@@ -310,5 +310,74 @@ class TestMessageQueue(unittest.TestCase):
                          "cancelled" if cancelled else "reserved")
 
 
+    def test_restart_recovery_retains_conversation_lock(self):
+        a = self.queue.enqueue("first")
+        self.queue.enqueue("second")
+        other = self.other(id="other")
+        other.enqueue("foreign")
+        self.queue.reserve_next()
+        reopened = self.other()
+        self.assertEqual(reopened.recover_interrupted(), 1)
+        self.assertEqual(reopened.recover_interrupted(), 0)
+        self.assertEqual([(i.item_id, i.state) for i in reopened.unresolved()],
+                         [(a, "send_uncertain")])
+        self.assertIsNone(reopened.reserve_next())
+        self.assertIsNone(other.reserve_next())
+
+    def test_timeout_never_releases_or_replays(self):
+        a = self.queue.enqueue("first")
+        b = self.queue.enqueue("second")
+        self.queue.reserve_next()
+        self.queue.mark_timeout(a)
+        for item in (a, b, "missing"):
+            with self.assertRaises(ValueError):
+                self.queue.mark_timeout(item)
+        self.queue.pause()
+        self.queue.resume()
+        self.assertIsNone(self.other().reserve_next())
+        self.assertEqual([i.state for i in self.queue.items()],
+                         ["send_uncertain", "pending"])
+
+    def test_recovery_and_timeout_are_scoped(self):
+        a = self.queue.enqueue("first")
+        self.queue.reserve_next()
+        other = self.other(id="other")
+        self.assertEqual(other.recover_interrupted(), 0)
+        with self.assertRaises(ValueError):
+            other.mark_timeout(a)
+        self.assertEqual(other.unresolved(), [])
+        self.assertEqual(self.queue.unresolved()[0].state, "reserved")
+
+    def test_recovery_preserves_confirmed_and_terminal_states(self):
+        for state in ("submitted", "awaiting_response", "completed", "cancelled", "blocked"):
+            with self.subTest(state=state):
+                q = self.other(id=state, url="https://chatgpt.com/c/" + state.replace("_", "-"))
+                a = q.enqueue("first")
+                with closing(sqlite3.connect(self.path)) as db, db:
+                    db.execute("UPDATE queue_items SET state=? WHERE item_id=?", (state, a))
+                self.assertEqual(q.recover_interrupted(), 0)
+                with self.assertRaises(ValueError):
+                    q.mark_timeout(a)
+                self.assertEqual(q.items()[0].state, state)
+
+    def test_recovery_races_timeout_without_unlocking(self):
+        a = self.queue.enqueue("first")
+        self.queue.reserve_next()
+
+        def timeout():
+            try:
+                self.other().mark_timeout(a)
+                return 1
+            except ValueError:
+                return 0
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            t = pool.submit(timeout)
+            r = pool.submit(self.other().recover_interrupted)
+            self.assertEqual(t.result() + r.result(), 1)
+        self.assertEqual(self.other().unresolved()[0].state, "send_uncertain")
+        self.assertIsNone(self.other().reserve_next())
+
+
 if __name__ == "__main__":
     unittest.main()

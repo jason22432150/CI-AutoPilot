@@ -203,6 +203,46 @@ class MessageQueue:
                 (self.scope.binding, self.scope.conversation_key))
             return result.rowcount
 
+    def recover_interrupted(self):
+        """Explicit offline recovery after the previous writer has stopped.
+
+        A reservation is not evidence of a send. Conservatively retain the
+        conversation lock by marking it uncertain. Submitted/awaiting items
+        retain their known states. Never release or replay a reservation.
+        """
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            result = db.execute("""UPDATE queue_items SET state='send_uncertain',
+                updated_at=CURRENT_TIMESTAMP WHERE binding=?
+                AND conversation_key=? AND state='reserved'""",
+                (self.scope.binding, self.scope.conversation_key))
+            return result.rowcount
+
+    def mark_timeout(self, item_id):
+        """Record an ambiguous offline send timeout, without unlocking it.
+
+        A timeout is not proof of non-delivery. Only a reserved item can
+        transition here; confirmed submission states remain intact.
+        """
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            result = db.execute("""UPDATE queue_items SET state='send_uncertain',
+                updated_at=CURRENT_TIMESTAMP WHERE item_id=? AND binding=?
+                AND conversation_key=? AND state='reserved'""",
+                (item_id, self.scope.binding, self.scope.conversation_key))
+            if result.rowcount != 1:
+                raise ValueError("Item is not reserved in this scope")
+
+    def unresolved(self):
+        """Read durable in-flight records for inspection, not replay."""
+        with closing(self._connect()) as db:
+            rows = db.execute("""SELECT item_id,prompt,state FROM queue_items
+                WHERE binding=? AND conversation_key=? AND state IN
+                ('reserved','send_uncertain','submitted','awaiting_response','blocked')
+                ORDER BY position,item_id""",
+                (self.scope.binding, self.scope.conversation_key)).fetchall()
+            return [QueueItem(*row) for row in rows]
+
     def reserve_next(self, *, gate=None):
         """Atomically reserve one fixture item, or return None.
 
