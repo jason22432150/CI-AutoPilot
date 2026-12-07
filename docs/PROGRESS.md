@@ -266,3 +266,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M04-T04-R01 — 離線 AUTO 與輪次驗證
 - M04-T03-R01 0352dc8a7de4ccea1c3b05306c3293e59d661424：CI #147 (47814689232 push) / #148 (47814703817 pull_request) 均 success，6/6 jobs；attempt 未取得。核心 13/60，M04 3/6。
 - 新增 ai_turns.py：單一記憶體 gate、scope/turn 綁定、單調 fixture sequence、重複 event_id 拒絕、送出先於完成、停止及 blocked 防護、沿用 parse_status、鎖保護單次消費。六項離線測試。回報文字由 fixture 呼叫者提供，未與真實回覆證據做可信綁定；序號非遠端可信時序，重啟無持久化，未連 Ledger/GUI/真實派發。不得將回傳 marker 當作正式派發授權。未執行本機測試，等待 CI。下一任務 M04-T05。
+
+## M04-T05-R01 — 離線異常安全暫停
+- M04-T04-R01 65d7bdf7c77e3206b6c7315c202d4a2cee472c04：CI #149 (47815940951 push) / #150 (47815952242 pull_request) 均 success，6/6 jobs；attempt 未取得。核心 14/60，M04 4/6。
+- 新增 ai_faults.py 與 TurnGate fault latch：未知/逾時/網路/權限/額度均需人工審查，不自動重試；同 scope 異常阻止新輪、事件及 AUTO 消費，已完成未消費也阻止；停止不解除 latch，保留第一個異常。六項測試；未接真實異常來源、計時器、重啟持久化或解除流程，不宣稱取消遠端工作。未執行本機測試，等待 CI。下一任務 M04-T06。

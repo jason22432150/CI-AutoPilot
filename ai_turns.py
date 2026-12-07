@@ -3,6 +3,7 @@ from threading import RLock
 from ai_events import AIState, Source, TurnScope, Observation, classify
 from ai_signals import assess_signals
 from autopilot import parse_status
+from ai_faults import assess_fault
 
 
 class TurnGate:
@@ -22,6 +23,12 @@ class TurnGate:
         self._submission = None
         self._completion = None
         self._consumed = False
+        self._fault = None
+
+    @property
+    def fault(self):
+        with self._lock:
+            return self._fault
 
     @property
     def state(self):
@@ -32,7 +39,7 @@ class TurnGate:
         if type(scope) is not TurnScope:
             raise ValueError("Invalid scope")
         with self._lock:
-            if (scope in self._used_turns or
+            if (self._fault is not None or scope in self._used_turns or
                     (self._scope is not None and not self._consumed
                      and self._state is not AIState.STOPPED)):
                 return False
@@ -47,7 +54,7 @@ class TurnGate:
 
     def observe(self, event, sequence):
         with self._lock:
-            if (self._scope is None or self._consumed
+            if (self._fault is not None or self._scope is None or self._consumed
                     or self._state in (AIState.STOPPED, AIState.BLOCKED,
                                        AIState.RESPONSE_VERIFIED)
                     or type(event) is not Observation or event.scope != self._scope
@@ -90,7 +97,7 @@ class TurnGate:
         to the evidence. Never use this result to dispatch a real message.
         """
         with self._lock:
-            if (type(scope) is not TurnScope or scope != self._scope
+            if (self._fault is not None or type(scope) is not TurnScope or scope != self._scope
                     or self._consumed or self._state is not AIState.RESPONSE_VERIFIED
                     or self._completion is None
                     or completion_id != self._completion.event_id
@@ -107,4 +114,15 @@ class TurnGate:
             if type(scope) is not TurnScope or scope != self._scope:
                 return False
             self._state = AIState.STOPPED
+            return True
+
+    def report_fault(self, scope, kind):
+        """Latch the first matching fault, including after completion but before consume."""
+        with self._lock:
+            if (type(scope) is not TurnScope or scope != self._scope
+                    or self._consumed or self._state is AIState.STOPPED
+                    or self._fault is not None):
+                return False
+            self._fault = assess_fault(kind)
+            self._state = AIState.BLOCKED
             return True
