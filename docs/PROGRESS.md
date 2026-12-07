@@ -270,3 +270,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M04-T05-R01 — 離線異常安全暫停
 - M04-T04-R01 65d7bdf7c77e3206b6c7315c202d4a2cee472c04：CI #149 (47815940951 push) / #150 (47815952242 pull_request) 均 success，6/6 jobs；attempt 未取得。核心 14/60，M04 4/6。
 - 新增 ai_faults.py 與 TurnGate fault latch：未知/逾時/網路/權限/額度均需人工審查，不自動重試；同 scope 異常阻止新輪、事件及 AUTO 消費，已完成未消費也阻止；停止不解除 latch，保留第一個異常。六項測試；未接真實異常來源、計時器、重啟持久化或解除流程，不宣稱取消遠端工作。未執行本機測試，等待 CI。下一任務 M04-T06。
+
+## M04-T06-R01 — 離線多對話與持久化 fence
+- M04-T05-R01 9ad9a0276b30e3210c8cc8bd5c9898436c77982a：CI #151 (47818130787 push) / #152 (47818149240 pull_request) 均 success，6/6 jobs；attempt 未取得。核心 15/60，M04 5/6。
+- 新增獨立 fixture SQLite reservation fence，BEGIN IMMEDIATE、同對話未完成唯一索引、輪次永久去重；重啟保留 reserved/blocked/stopped，不自動解除；僅 CONTINUE/WAIT_CI fixture 消費釋放對話，先提交再回傳 marker。七項整合測試涵蓋多對話、競爭、重啟、遲到、停止、終止標記、既有資料庫拒絕。未接 Ledger/GUI 或正式派發；無真實證據認證、故障原因持久化、人工復原或完整 schema 防篡改，後續仍需驗證。未執行本機測試，等待 CI，不先計入完成。
