@@ -262,3 +262,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M04-T03-R01 — 離線送出與完成訊號
 - M04-T02-R01 3ce2c79b6711ece44e4d8bd0cad4fb43cf39b68c：CI #145 (47812796933 push) / #146 (47812805519 pull_request) 均 success，6/6 jobs；attempt 未取得。核心 12/60，M04 2/6。
 - 新增 ai_signals.py：分別分類同 scope 的送出及完成證據，完成要求先有送出證據、同來源、不同 event_id、完整結果且無待處理工具。ACK/導航/未知/候選回報不能確認完成；人工與 mock 均為離線 fixture。保守拒絕混合來源，不代表真實平台授權。此純函式不驗證真實時序、來源認證、跨呼叫重播或持久化，不接正式派發；後續 M04-T04/T06 處理。新增九項測試與編譯檢查，未執行本機測試，等待 CI。
+
+## M04-T04-R01 — 離線 AUTO 與輪次驗證
+- M04-T03-R01 0352dc8a7de4ccea1c3b05306c3293e59d661424：CI #147 (47814689232 push) / #148 (47814703817 pull_request) 均 success，6/6 jobs；attempt 未取得。核心 13/60，M04 3/6。
+- 新增 ai_turns.py：單一記憶體 gate、scope/turn 綁定、單調 fixture sequence、重複 event_id 拒絕、送出先於完成、停止及 blocked 防護、沿用 parse_status、鎖保護單次消費。六項離線測試。回報文字由 fixture 呼叫者提供，未與真實回覆證據做可信綁定；序號非遠端可信時序，重啟無持久化，未連 Ledger/GUI/真實派發。不得將回傳 marker 當作正式派發授權。未執行本機測試，等待 CI。下一任務 M04-T05。
