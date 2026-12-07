@@ -77,7 +77,42 @@ M02-T01-R01 SHA 5122f2e58c596c8c84ab13aa24c7142e1ac68896：Cross-platform CI #11
 
 MCP Events 有正式文件支持的事件觸發能力，值得保留為候選，但不能據此宣告既有 Web 對話全自動化可行。M02-T02 文件研究完成；實際指定對話、事件與回合關聯尚未驗證，標示遇到阻礙，不計入完成。未建立 MCP server、plugin、排程、外部連線或實際訂閱。變更既有 Chat／Work 模式、引入外部服務或建立測試訂閱，需使用者另行同意。既有 Native Messaging 人工路線維持不變。
 
+## M02-T03-R01 — MCP Tools 狀態回報契約（2026-12-07）
+
+M02-T02-R01 SHA 360b4f0e83e732db0850f548f3446c8a112ab516：Cross-platform CI #115 / 47680383409 / push、#116 / 47680387119 / PR #2，兩筆各三平台 3/3 success；本次查詢未返回 attempt。M02-T02 的指定既有對話事件觸發仍未驗證。
+
+### 官方文件及限制
+- [Build an MCP server](https://developers.openai.com/plugins/build/mcp-server)、[Authentication](https://developers.openai.com/plugins/build/auth)：工具可接受結構化輸入、傳回有 schema 的結果；讀取私人資料或寫入操作須驗證身分及逐請求授權，不能信任模型代替權限判斷。受保護工具採符合 MCP 規格的 OAuth 2.1。
+- [Plugin reference](https://developers.openai.com/plugins/reference)：operation metadata 可提供匿名化 openai/subject、openai/session（對話關聯）及 openai/organization；session 並非 chatgpt.com URL/ID 的公開轉換契約，也非 OAuth 授權或終止訊號。不得以模型自行填寫的 session 或 URL 冒充平台 metadata。缺少必要關聯時停止。
+- [Connecting custom MCP servers](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)：目前文件的 FAQ 將完整 MCP 能力列為 Business、Enterprise/Edu，Pro 的自訂 MCP 連線限讀取/擷取；未建立 Plus 個人帳戶可使用自訂 MCP 寫入工具的證據。新 Plugins 流程及舊 Apps 權限可能不同，實際方案與帳號須驗證，不自動升級方案。官方測試流程從新對話開始，不證明已存在專案對話能取得該工具。私人網路可評估 Secure MCP Tunnel，不能直接讓雲端 ChatGPT 連本機 localhost。
+- [Managing app permissions](https://help.openai.com/en/articles/20001495-managing-app-permissions-in-chatgpt)：寫入可需確認、遭拒或受帳號限制。不得偽裝成 read-only tool 來避免核准。
+- [Connect and test](https://developers.openai.com/plugins/deploy/connect-chatgpt)：先用 Inspector 驗證 schema、授權、錯誤及確認，再於 ChatGPT 執行實際測試。API Playground 成功不能替代指定既有 Chat 對話驗證。
+
+### 候選最小契約（提案，非已實作）
+工具 report_ci_status_v1：只允許提交指定輪次的候選報告，不執行 Git 操作、shell 指令或下一輪訊息。readOnlyHint=false；僅新增不可覆寫的候選紀錄時 destructiveHint=false、openWorldHint=false；只有證明相同請求無額外副作用後才宣告 idempotentHint=true。保留平台核准及使用者停止控制。
+
+輸入欄位：
+- binding_id：本機核准的不可猜測綁定識別；不直接傳私人對話網址。
+- turn_id：本機發放的既有 32 位 hex 輪次識別。
+- task_id：符合已知專案任務與修訂（例如 M02-T03-R01），不可由工具改變任務綁定。
+- event_id：與發放輪次時的 CI 事件集合關聯；直接續接使用本機發放的獨立關聯識別，不虛構新 CI。
+- auto_status：只接受 CONTINUE、WAIT_CI、HUMAN_REQUIRED、COMPLETED、CONTEXT_LIMIT、BLOCKED；未知或缺值不觸發下一步。
+- 不接收 GitHub Token、瀏覽器 Cookie、任意 URL、命令、整段 AI 回覆或任意檔案路徑。嚴格 schema、additionalProperties=false、有界長度、拒絕非預期型別。
+
+報告後端核對有效 OAuth principal、授權的 binding、使用者配對且可驗證來源的匿名化 session、待確認輪次、到期與停止狀態、task_id 及 event_id。CI 的實際 SHA、Run ID、Run Number、Attempt、Workflow、Branch、Event 仍由本機獨立核對，不接受模型提供的值當證據。配對方式尚待實測；不得在首次收到未知 session 時自動綁定。工具應回傳有限 structuredContent（accepted、reason_code、receipt_id、confirmation_required），不透露其他綁定是否存在或憑證；ACK 必須在持久化成功後才返回。相同內容重送回傳既有收據但不增加副作用；同一輪次的衝突報告保留原候選、停止派發並需人工核對。未授權、過期、撤權、停止或錯誤輪次拒絕寫入，不自動重試。停用及撤權後不得派發；後端不公開本機資料庫路徑。
+
+### 關鍵狀態區分
+現有 Native Messaging 是使用者已核對完整回覆後手動回報；MCP 模型工具可能在回覆生成中呼叫，之後仍可呼叫其他工具或繼續生成。因此不能直接把 MCP accepted 映射為目前 status_inbox 的可套用 AUTO。候選報告應先存在隔離、持久化的 pending_confirmation 狀態，不能被現有桌面輪詢直接消費；只有另有可信完整回覆證據，或使用者明確核對並確認後，才允許經現有 turn_id 交易及 budget/stop 機制轉移。此為未來設計，不更改現有 ledger schema。模型自稱已完成、工具 ACK、OAuth 成功及 openai/session 均不是終止證據。沒有可靠證據時 fail-closed，保留人工模式。
+
+### 驗收計畫（尚未執行）
+1. 離線 fixture：合法候選、schema 拒絕、缺少或錯誤 OAuth/session/binding/turn/event/task、逾時、撤權、跨專案、停止、重複及競爭報告、SQLite 寫入失敗、重啟、ACK 遺失。核對沒有新 CI 收據、剪貼簿操作或自動送出；未知/衝突不進入可套用 inbox。
+2. 經同意後才建立隔離 MCP server/plugin：Inspector 驗證及帳戶實際權限；測試拒絕核准及工具不可用。使用獨立無副作用對話先驗證工具，再以使用者指定的既有測試對話核對匿名 session 的穩定性、隔離及工具可用性。若不能建立可信關聯，記錄 BLOCKED。
+3. 模型回報後再繼續生成、工具呼叫、取消或失敗；證明候選不能提前推進。只有實際終止證據或人工確認才能轉移，重複確認不得消費第二次。自動終止訊號屬 M02-T04；本階段不能宣稱完成閉環。
+
+### 決策
+MCP Tools 可作為結構化候選報告通道，不能作為可靠的 AI 回覆結束訊號。M02-T03 文件研究完成；指定既有對話、帳戶寫入能力、OAuth/匿名 session 配對及真實回報仍未驗證，任務未完成。保留 Native Messaging 人工備援；不建立 plugin、MCP server、tunnel 或新帳號，不修改權限、相依、執行程式及 schema，不假稱實測成功。候選欄位與 pending_confirmation 隔離方式為本次提出的設計，待 M02-T06 決策及批准。
+
 ## 下一步
 - M01-T04 等待 macOS 實機驗收，M01-T03/T05 保留。
-- M02-T02-R01 本次文件 CI 待確認；M02-T03-R01 先研究官方 MCP Tools 的回報契約、權限及 turn_id 關聯，與 AI 完整回覆證據分開評估。M02-T04 仍須確認可靠送出及終止訊號；未通過技術關卡不啟用無人值守。
-- 核心任務完成 2/60，M01 2/5，M02 0/6，選配 0/1；文件研究不代替正式驗收。
+- M02-T03-R01 本次文件 CI 待確認；下一任務 M02-T04-R01，對照官方送出/完成訊號及已確認的事件、工具限制，建立可行性驗收矩陣；未通過技術關卡不啟用無人值守。
+- 核心 2/60（3.33%），M01 2/5（40%），M02 0/6，選配 0/1；文件研究不代替正式驗收。
