@@ -258,3 +258,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M04-T02-R01 — 統一 Adapter 離線契約
 - M04-T01-R01 d0be92d87fcd62122826b421f0cee95b494af00e：CI #143 (47799387544 push) / #144 (47799395613 pull_request) 均 success，6/6 jobs；attempt 未取得。核心 11/60，M04 1/6。
 - 新增 ai_adapter.py：型別化能力宣告、提交與結果、Protocol、預設 ManualAdapter、明確選取 MockAdapter；未知 adapter 拒絕，正式 adapter 禁止。人工提交只回傳需人工操作，mock 提交不確定；取消不宣稱遠端成功，觀察沿用 scope/source 分類。能力為離線契約而非平台授權。不接 GUI、Ledger、既有 Codex 或任何網路；未實作真實來源驗證、去重、順序及持久化。新增五項測試及編譯檢查，未執行本機測試，等待 CI。下一任務 M04-T03。
+
+## M04-T03-R01 — 離線送出與完成訊號
+- M04-T02-R01 3ce2c79b6711ece44e4d8bd0cad4fb43cf39b68c：CI #145 (47812796933 push) / #146 (47812805519 pull_request) 均 success，6/6 jobs；attempt 未取得。核心 12/60，M04 2/6。
+- 新增 ai_signals.py：分別分類同 scope 的送出及完成證據，完成要求先有送出證據、同來源、不同 event_id、完整結果且無待處理工具。ACK/導航/未知/候選回報不能確認完成；人工與 mock 均為離線 fixture。保守拒絕混合來源，不代表真實平台授權。此純函式不驗證真實時序、來源認證、跨呼叫重播或持久化，不接正式派發；後續 M04-T04/T06 處理。新增九項測試與編譯檢查，未執行本機測試，等待 CI。
