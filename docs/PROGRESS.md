@@ -203,3 +203,12 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 - M01-T04：等待真實 macOS Chrome A–H 驗收；M01-T03/T05 保留。
 - M02-T05-R01：本次 CI 待確認；M02-T06-R01 技術決策與原型範圍。若必要權限／介面未證實，標記 BLOCKED；不得啟用無人值守。重大變更另請使用者決定。
 - 核心 2/60（3.33%），M01 2/5（40%），M02 0/6，選配 0/1；M02-T05 文件驗收待 CI。
+
+## M02-T06-R01 驗證回填與 M03-T01-R01 — SQLite 智慧訊息佇列 Migration（2026-12-07）
+
+- M02-T06-R01：SHA fab2390dccf8aa3fb4c9e973518656b1030ae480，Cross-platform CI #123（Run ID 47728947340、push、Attempt 1）及 #124（Run ID 47728952501、pull_request #2、Attempt 1），均 success。獨立 MockGate 11/11 測試通過；但沒有真實指定 ChatGPT 對話的送出、完整回覆與自動續接證據，故 M02-T06 的原型成功**不等於** M02 閉環整合驗收完成；仍保留人工模式。
+- 本次 M03-T01-R01：新增獨立 `queue_schema.py`，建立 v1 `queue_items`、`queue_settings`、`queue_schema_meta`；不變更既有 Ledger／PR #1 的 receipts、budgets、checkpoints、turn、inbox；不修改既有 `PRAGMA user_version`。含部分唯一索引禁止同一正規化 conversation_key 有兩筆執行中項目。此索引不取代後續對話鍵正規化與原子 claim。
+- 升級既有 DB 強制顯式事前備份（獨立檔、不得覆寫），SQLite backup 完整性檢查；DDL/版本在單一交易中，失敗回滾，未知版本安全拒絕。沒有公開 CLI，也未在正式 GUI 或 Native Host 啟動自動 Migration；操作真實使用者 DB 尚未驗收。備份／還原資料遺失風險詳見 [M03-QUEUE-MIGRATION.md](M03-QUEUE-MIGRATION.md)。
+- 本機只對新模組執行 `python -m unittest -v test_queue_schema.py`：11/11 success；另執行 Python compileall 通過。新增 CI 編譯檢查 queue_schema.py，等待三平台完整測試。
+- 本次 GitHub Commit 與實際 CI Run 在提交完成後核對；未取得前不宣稱驗證成功。M03-T01 標記「等待 CI」；M03-T02 佇列服務與跨專案隔離尚未開始。M01-T04 Chrome/macOS A–H 實機驗收、PR #1 合併審查及 M02 原 Chat 對話自動閉環仍未完成。
+- 本次提交前按已驗收任務計數：核心 3/60（5%），M01 2/5、M02 1/6、M03 0/7，選配 0/1；M03-T01 於三平台必要 CI 成功及驗收條件再評估是否計入，不以原型替代正式整合。
