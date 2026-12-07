@@ -112,7 +112,55 @@ M02-T02-R01 SHA 360b4f0e83e732db0850f548f3446c8a112ab516：Cross-platform CI #11
 ### 決策
 MCP Tools 可作為結構化候選報告通道，不能作為可靠的 AI 回覆結束訊號。M02-T03 文件研究完成；指定既有對話、帳戶寫入能力、OAuth/匿名 session 配對及真實回報仍未驗證，任務未完成。保留 Native Messaging 人工備援；不建立 plugin、MCP server、tunnel 或新帳號，不修改權限、相依、執行程式及 schema，不假稱實測成功。候選欄位與 pending_confirmation 隔離方式為本次提出的設計，待 M02-T06 決策及批准。
 
+## M02-T04-R01 — 訊息送出與完整回覆證據（2026-12-07）
+
+M02-T03-R01 SHA be1d921ae2a02620a9d8ad300979ad2ea1c97cd0：Cross-platform CI #117 / 47723576355 / push、#118 / 47723581096 / PR #2，均三平台 3/3 success；本次查詢未返回 attempt。M02-T03 真實工具回報、帳戶能力及對話配對仍未驗收。
+
+### 官方介面比較（文件研究，非實機證據）
+
+| 介面 | 送出證據 | 完成證據 | 指定既有 Chat 對話 |
+|---|---|---|---|
+| 現有桌面＋Chrome 人工交接 | 使用者核對並手動送出；領取、複製、開啟都不是送出 | 使用者核對原對話的完整回覆與最後 marker | 支援 canonical URL 導航；新版雙向傳輸待 M01-T04 實機驗收 |
+| MCP Apps UI | 官方 ui/message，既有相容別名 window.openai.sendFollowUpMessage；限受支援 widget runtime | tool-result 與 widget lifecycle 僅屬工具/UI，不是整輪終止證據 | 需已存在且可用的 widget；無已查證的外部任意對話定址送出契約 |
+| MCP Events／Work | 訂閱事件觸發任務，2xx 是 webhook 收件；非同步與 batching | 本次未找到能向本機提供原指定 Chat 輪次終止的契約 | Work／dot 有文件支持；未證實原 Chat thread 延續 |
+| MCP Tools 回報 | 模型呼叫工具不代表原提示的送出已驗證 | 候選狀態，不等於完整回覆；見 M02-T03 | 帳戶寫入能力及匿名 session 配對待實測 |
+| Responses API／Conversations API | 官方 API request 與 response ID，可自行關聯 | response.completed 等事件可判定該 API response；仍須完成全部工具循環及最終結果驗證 | API 自有 conversation/response ID，未建立與既有 Chat 網頁對話的互通契約 |
+| 獨立 Codex CLI／Agent | 既有實驗性 adapter | 自身程序及輸出契約，非 Chat 回覆 | 不符合原指定對話；依已確認需求暫緩 |
+
+來源（查閱日期 2026-12-07）：
+- [MCP Apps UI](https://developers.openai.com/plugins/build/chatgpt-ui)、[Plugin reference](https://developers.openai.com/plugins/reference)：ui/message 與相容 API 屬 plugin UI，不能視為外部桌面通用接口。
+- [MCP Events](https://developers.openai.com/plugins/build/mcp-events)：事件交付及工作執行分離；可能批次、亂序。
+- [ChatGPT scheduled tasks](https://help.openai.com/en/articles/10291617-scheduled-tasks-in-chatgpt)、[Work and Codex](https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex)：事件觸發任務屬 Work；內建 GitHub 支援例子為 PR 活動，未證明 Actions 完成或指定一般 Chat 對話的相同契約。
+- [Responses streaming events](https://developers.openai.com/api/reference/resources/responses/streaming-events)、[Conversation state](https://developers.openai.com/api/docs/guides/conversation-state)、[Function calling](https://developers.openai.com/api/docs/guides/function-calling)：API 完成事件只證明該 API response 已完成；若有待執行工具，仍有後續請求及最終回覆，不能直接認定整個開發任務完成。獨立 API 不替代原 Chat。
+
+### 候選狀態及證據門檻（設計，不變更既有狀態機）
+
+| 狀態 | 進入所需證據 | 禁止推論 |
+|---|---|---|
+| reserved | 本機交易領取 CI/直接輪次、發放唯一 turn_id | 已送出 |
+| send_uncertain | 已嘗試外部送出但無可靠結果，或中途斷線 | 自動再送；逾時等於未送出 |
+| submitted | 授權介面明確確認指定對話的訊息，或人工核對 | 回覆已完成 |
+| active / waiting_tool / waiting_approval | 相符來源明確提供該狀態；沒有訊號則 unknown | 依文字靜止、時間或 UI 外觀猜測 |
+| pending_confirmation | 收到相符候選 AUTO，但尚無完整回覆證據 | 直接套用 AUTO |
+| response_verified | 同一綁定及輪次的可信終止訊號、完整結果且無待處理工具；或明確人工核對 | 任務驗收成功 |
+| transition_committed | 本機交易比對預期 turn_id、狀態、收據、budget 及停止條件，並套用合法 AUTO | 已送出下一輪 |
+| blocked / stopped | 未知、衝突、失敗、權限、逾時、使用者停止 | 自動重播或宣稱遠端工作已取消 |
+
+新名稱是未來 adapter 契約提案，不是 SQLite migration、現有 GUI 狀態或正式技術選型。若只具人工證據，必須保持人工路線，不能將其包裝為無人值守。終止訊號只能確認相符的回覆範圍；CI、任務驗收與 AUTO 是分離的判斷。
+
+### 驗收矩陣（尚未執行）
+- V01 正確指定對話：記錄使用者核准 binding 與受支援的對話關聯；送出唯一無副作用測試提示；確認原對話收到一次，沒有建立替代對話。無官方定址契約即 BLOCKED。
+- V02 送出不確定：模擬 ACK 遺失、網路斷線、重啟；保留不確定狀態與收據，不重送。
+- V03 長回覆與工具：分段生成、工具回報後仍在工作、等待核准；不得將 tool ACK 或中間 marker 提升為完整回覆。
+- V04 終止：同一 turn 的可驗證最終回覆及合法 AUTO 才能進入轉移。失敗、取消、incomplete、未知、缺 marker 或衝突停止；不因 timeout 判定完成。
+- V05 關聯：舊事件、亂序、跨對話/專案、重複 terminal、同輪次競爭；零額外派發，不修改其他綁定。
+- V06 停止與復原：本機停止阻止新派發；重啟不自動消費未確認回覆。無遠端取消證據不宣稱遠端已停止。
+- V07 真實驗收：經授權、相符帳戶/模式、獨立測試環境、使用者指定既有測試對話；同時驗證送出、完整回覆、關聯與 AUTO 轉移。離線 fixture、CI 或 API 獨立會話均不能代替。
+
+### 結論與停止條件
+截至查閱日，尚未找到同時滿足外部 CI 觸發、原指定 Chat thread、可靠送出及可靠終止訊號的已驗證官方契約。M02-T04 文件研究及驗收矩陣完成，技術驗收 BLOCKED，不計入完成。保留現有 Native Messaging 人工模式，不建立排程、不切換 Work、不新增 API 成本、不操作正式對話。M02-T05 評估權限與條款，M02-T06 必須給出明確可行/不可行決策與可獨立驗證的原型範圍；若條件不成立，不反覆增加無法解除阻礙的文件修訂。需使用者批准的替代路線另行列出；不擅自改變原需求。
+
 ## 下一步
-- M01-T04 等待 macOS 實機驗收，M01-T03/T05 保留。
-- M02-T03-R01 本次文件 CI 待確認；下一任務 M02-T04-R01，對照官方送出/完成訊號及已確認的事件、工具限制，建立可行性驗收矩陣；未通過技術關卡不啟用無人值守。
+- M01-T04：仍待固定版本真實 Chrome A–H 驗收；M01-T03/T05 保留。
+- M02-T04-R01 本次 CI 待確認；M02-T05-R01 權限、服務條款及資料範圍評估。其後 M02-T06 作技術決策；未通過關卡不啟用無人值守。
 - 核心 2/60（3.33%），M01 2/5（40%），M02 0/6，選配 0/1；文件研究不代替正式驗收。
