@@ -16,6 +16,22 @@ from native_host import canonical_url
 from queue_schema import QueueSchema, QueueMigrationError, SCHEMA_VERSION
 
 
+TRIGGERS = ("manual", "safe_ready", "response_completed", "ci_success",
+            "ci_failure", "task_accepted", "human_confirmed")
+
+
+@dataclass(frozen=True)
+class MockGate:
+    """Offline fixture evidence only, never remote authorization."""
+    binding: str
+    conversation_key: str
+    item_id: str
+    trigger_kind: str
+    correlation_key: str
+    safe_ready: bool = False
+    satisfied: bool = False
+
+
 @dataclass(frozen=True)
 class QueueScope:
     binding: str
@@ -60,8 +76,17 @@ class MessageQueue:
             db.close()
             raise
 
-    def enqueue(self, prompt):
-        """Append a manual-only fixture item; no trigger execution."""
+    def enqueue(self, prompt, *, priority=0, trigger_kind="manual", trigger_payload=None):
+        """Append a fixture item with a bounded priority and explicit condition."""
+        if type(priority) is not int or not -100 <= priority <= 100:
+            raise ValueError("Invalid priority")
+        if trigger_kind not in TRIGGERS:
+            raise ValueError("Unknown trigger")
+        if trigger_kind == "manual":
+            if trigger_payload is not None:
+                raise ValueError("Manual item cannot have a condition key")
+        elif not isinstance(trigger_payload, str) or not trigger_payload.strip() or len(trigger_payload) > 256:
+            raise ValueError("Condition requires an explicit correlation key")
         if (not isinstance(prompt, str) or not prompt.strip()
                 or len(prompt.encode("utf-16-le")) > 4000):
             raise ValueError("Invalid prompt")
@@ -72,9 +97,9 @@ class MessageQueue:
                 "SELECT COALESCE(MAX(position), -1) + 1 FROM queue_items WHERE binding=?",
                 (self.scope.binding,)).fetchone()[0]
             db.execute("""INSERT INTO queue_items
-                (item_id,binding,conversation_key,prompt,position)
-                VALUES (?,?,?,?,?)""", (item_id, self.scope.binding,
-                                         self.scope.conversation_key, prompt, position))
+                (item_id,binding,conversation_key,prompt,position,priority,trigger_kind,trigger_payload)
+                VALUES (?,?,?,?,?,?,?,?)""", (item_id, self.scope.binding,
+                                         self.scope.conversation_key, prompt, position, priority, trigger_kind, trigger_payload))
         return item_id
 
     def items(self):
@@ -136,8 +161,8 @@ class MessageQueue:
                 if result.rowcount != 1:
                     raise RuntimeError("Pending item changed unexpectedly")
 
-    def reserve_next(self):
-        """Atomically reserve one manual fixture item, or return None.
+    def reserve_next(self, *, gate=None):
+        """Atomically reserve one fixture item, or return None.
 
         Any live item in the same conversation (including another project)
         prevents reservation. A blocked item in this scope also stops new
@@ -155,17 +180,28 @@ class MessageQueue:
                 OR (binding=? AND state='blocked') LIMIT 1""",
                 (self.scope.conversation_key, self.scope.binding)).fetchone():
                 return None
-            # Never skip a pending conditional item; its gate is not implemented.
-            row = db.execute("""SELECT item_id,prompt,trigger_kind FROM queue_items
+            # Highest priority first; ties retain FIFO. Never skip an unmet head.
+            row = db.execute("""SELECT item_id,prompt,trigger_kind,trigger_payload FROM queue_items
                 WHERE binding=? AND conversation_key=? AND state='pending'
-                ORDER BY position,item_id LIMIT 1""",
+                ORDER BY priority DESC,position,item_id LIMIT 1""",
                 (self.scope.binding, self.scope.conversation_key)).fetchone()
-            if not row or row[2] != "manual":
+            if not row or row[2] not in TRIGGERS:
+                return None
+            if row[2] != "manual":
+                if (type(gate) is not MockGate or gate.safe_ready is not True
+                        or gate.satisfied is not True or not isinstance(row[3], str)
+                        or not row[3].strip() or len(row[3]) > 256
+                        or (gate.binding, gate.conversation_key, gate.item_id,
+                            gate.trigger_kind, gate.correlation_key) !=
+                           (self.scope.binding, self.scope.conversation_key,
+                            row[0], row[2], row[3])):
+                    return None
+            elif row[3] is not None:
                 return None
             result = db.execute("""UPDATE queue_items SET state='reserved',
                 updated_at=CURRENT_TIMESTAMP WHERE item_id=? AND binding=?
-                AND conversation_key=? AND state='pending' AND trigger_kind='manual'""",
-                (row[0], self.scope.binding, self.scope.conversation_key))
+                AND conversation_key=? AND state='pending' AND trigger_kind=?""",
+                (row[0], self.scope.binding, self.scope.conversation_key, row[2]))
             if result.rowcount != 1:
                 raise RuntimeError("Queue reservation changed unexpectedly")
             return QueueItem(row[0], row[1], "reserved")

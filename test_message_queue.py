@@ -6,7 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from message_queue import MessageQueue
+from message_queue import MessageQueue, MockGate
 from queue_schema import QueueSchema, QueueMigrationError
 
 
@@ -193,6 +193,51 @@ class TestMessageQueue(unittest.TestCase):
             edited, reserved = e.result(), r.result()
         self.assertEqual(reserved.prompt, "edited" if edited else "a")
         self.assertEqual(self.queue.items()[0].prompt, reserved.prompt)
+
+
+    def test_priority_fifo(self):
+        self.queue.enqueue("low", priority=-1)
+        a = self.queue.enqueue("high", priority=2)
+        self.queue.enqueue("tie", priority=2)
+        self.assertEqual(self.other().reserve_next().item_id, a)
+
+    def test_all_mock_conditions(self):
+        for kind in ("safe_ready", "response_completed", "ci_success",
+                     "ci_failure", "task_accepted", "human_confirmed"):
+            with self.subTest(kind=kind):
+                q = self.other(id=kind, url="https://chatgpt.com/c/" + kind)
+                a = q.enqueue("a", trigger_kind=kind, trigger_payload="event-1")
+                self.assertIsNone(q.reserve_next())
+                gate = MockGate(q.scope.binding, q.scope.conversation_key,
+                                a, kind, "event-1", True, True)
+                self.assertEqual(q.reserve_next(gate=gate).item_id, a)
+                self.assertIsNone(q.reserve_next(gate=gate))
+
+    def test_wrong_gate_does_not_skip_head(self):
+        a = self.queue.enqueue("conditional", priority=5,
+                               trigger_kind="ci_success", trigger_payload="sha-1")
+        self.queue.enqueue("manual")
+        scope = self.queue.scope
+        for gate in (
+            MockGate(scope.binding, scope.conversation_key, a, "ci_failure", "sha-1", True, True),
+            MockGate(scope.binding, scope.conversation_key, a, "ci_success", "sha-2", True, True),
+            MockGate(scope.binding, scope.conversation_key, "other", "ci_success", "sha-1", True, True),
+            MockGate("other", scope.conversation_key, a, "ci_success", "sha-1", True, True),
+            MockGate(scope.binding, "other", a, "ci_success", "sha-1", True, True),
+            MockGate(scope.binding, scope.conversation_key, a, "ci_success", "sha-1", False, True),
+            MockGate(scope.binding, scope.conversation_key, a, "ci_success", "sha-1", True, False),
+        ):
+            self.assertIsNone(self.queue.reserve_next(gate=gate))
+        self.assertTrue(all(i.state == "pending" for i in self.queue.items()))
+
+    def test_invalid_condition_inputs(self):
+        for kwargs in (dict(priority=True), dict(priority=101),
+                       dict(trigger_kind="unknown"),
+                       dict(trigger_kind="ci_success"),
+                       dict(trigger_payload="unexpected")):
+            with self.assertRaises(ValueError):
+                self.queue.enqueue("a", **kwargs)
+        self.assertEqual(self.queue.items(), [])
 
 
 if __name__ == "__main__":

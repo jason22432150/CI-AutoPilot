@@ -223,3 +223,8 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 - M03-T02-R01 SHA b29ab762e854045a8cc9beebc18187f121d321fd：Cross-platform CI #127 (47733359394, push) 與 #128 (47733366019, pull_request)，皆 success，三平台各 3/3；run attempt 未取得。核心 5/60，M03 2/7。
 - 依 TASKS.md，T03 僅操作 pending 項目。新增 edit/delete/reorder；同一 SQLite BEGIN IMMEDIATE 交易內核對 scope/state，排序要求完整 pending ID 集合，保留非 pending 位置。未改 schema、ledger 或正式派送。
 - 新增七項離線回歸測試，包含持久化排序、跨專案拒絕、保留狀態、無效輸入、並行編輯及原子領取。尚未執行測試或取得本 commit CI；等待 CI 驗收。下一任務 M03-T04（優先級及條件觸發）。
+
+## M03-T04-R01 — 優先級及條件觸發（離線）
+- M03-T03-R01 SHA 640b8ca541cdd3404ba5dd90146a1a1923fc6012：CI #129 (47755352789, push) / #130 (47755358258, pull_request) 均成功，6/6 jobs；attempt 未取得。核心 6/60，M03 3/7。
+- 使用既有 priority、trigger_kind、trigger_payload 欄位，不改 schema。優先級 -100 至 100，同級 FIFO；高優先級條件未滿足時不跳過。條件以離線 MockGate 綁定 scope、conversation、item、kind、correlation key，要求安全就緒及條件滿足，未知條件拒絕。manual 保留原本離線 API。
+- MockGate 不是可信遠端證據，沒有連線、實際派發、證據時效驗證或真實 CI/回覆驗證；正式整合仍阻礙。新增四項回歸測試，尚未執行，等待本 commit CI。下一任務 M03-T05。
