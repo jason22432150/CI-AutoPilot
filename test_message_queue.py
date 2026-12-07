@@ -240,5 +240,75 @@ class TestMessageQueue(unittest.TestCase):
         self.assertEqual(self.queue.items(), [])
 
 
+    def test_pause_resume_persists_and_is_scoped(self):
+        other = self.other(id="other", url="https://chatgpt.com/c/other")
+        a = self.queue.enqueue("a")
+        b = other.enqueue("b")
+        self.queue.pause()
+        self.assertTrue(self.other().is_paused())
+        self.assertIsNone(self.other().reserve_next())
+        self.assertEqual(other.reserve_next().item_id, b)
+        self.other().resume()
+        self.assertFalse(self.queue.is_paused())
+        self.assertEqual(self.queue.reserve_next().item_id, a)
+
+    def test_resume_requires_fresh_gate(self):
+        a = self.queue.enqueue("a", trigger_kind="ci_success", trigger_payload="sha-1")
+        scope = self.queue.scope
+        gate = MockGate(scope.binding, scope.conversation_key, a,
+                        "ci_success", "sha-1", True, True)
+        self.queue.pause()
+        self.assertIsNone(self.queue.reserve_next(gate=gate))
+        self.queue.resume()
+        self.assertIsNone(self.queue.reserve_next())
+        self.assertEqual(self.queue.reserve_next(gate=gate).item_id, a)
+
+    def test_cancel_pending_and_refuse_foreign_or_reserved(self):
+        a, b = [self.queue.enqueue(x) for x in ("a", "b")]
+        foreign = self.other(id="other").enqueue("foreign")
+        self.queue.reserve_next()
+        for item in (a, foreign, "missing"):
+            with self.assertRaises(ValueError):
+                self.queue.cancel(item)
+        self.queue.cancel(b)
+        with self.assertRaises(ValueError):
+            self.queue.cancel(b)
+        self.assertEqual([i.state for i in self.other().items()], ["reserved", "cancelled"])
+
+    def test_clear_pending_preserves_evidence_and_other_scope(self):
+        a, b, c = [self.queue.enqueue(x) for x in ("a", "b", "c")]
+        other = self.other(id="other")
+        other.enqueue("foreign")
+        self.queue.reserve_next()
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE queue_items SET state='send_uncertain' WHERE item_id=?", (a,))
+        self.assertEqual(self.queue.clear_pending(), 2)
+        self.assertEqual(self.other().clear_pending(), 0)
+        self.queue.pause()
+        self.queue.resume()
+        self.assertEqual([i.state for i in self.queue.items()],
+                         ["send_uncertain", "cancelled", "cancelled"])
+        self.assertEqual(other.items()[0].state, "pending")
+        self.assertIsNone(other.reserve_next())
+
+    def test_cancel_races_reservation(self):
+        a = self.queue.enqueue("a")
+
+        def cancel():
+            try:
+                self.other().cancel(a)
+                return True
+            except ValueError:
+                return False
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            c = pool.submit(cancel)
+            r = pool.submit(self.other().reserve_next)
+            cancelled, reserved = c.result(), r.result()
+        self.assertEqual(reserved is None, cancelled)
+        self.assertEqual(self.queue.items()[0].state,
+                         "cancelled" if cancelled else "reserved")
+
+
 if __name__ == "__main__":
     unittest.main()

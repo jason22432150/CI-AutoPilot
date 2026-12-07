@@ -232,3 +232,8 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M03-T04-R02 — 修正離線條件測試 fixture
 - R01 SHA 13456fde02f2312b0554d3a4269b4f2dd1439f82：CI #131 (47755776753, push) / #132 (47755783348, pull_request)，六個 Job 均在 Unit tests 失敗；attempt 未取得。Linux 日誌 250 tests, errors=6, skipped=30；六個子測試均因 conversation ID 包含底線被 canonical_url 拒絕，尚未進入條件驗證。
 - 僅將六種 trigger kind 的 fixture URL 中底線替換為連字號，保留原有條件測試、正式 URL 驗證及安全限制。未修改正式程式或 CI；本修訂測試待 CI。核心 6/60，M03 3/7；下一任務仍為 M03-T05，須先驗收本任務。
+
+## M03-T05-R01 — 暫停、恢復、取消、清除（離線）
+- M03-T04-R02 SHA 95d7ae9099e9bf6de69d14fde677baab3b82655b：CI #133 (47760630821, push) / #134 (47760639295, pull_request) 均成功，6/6 jobs；attempt 未取得。核心 7/60，M03 4/7（離線驗收）。
+- 新增 pause/resume/is_paused、cancel、clear_pending；持久化暫停，恢復不派發，下一次領取仍重新核對條件。取消與清除僅將 pending 標記 cancelled，保留紀錄及 in-flight 證據，無遠端取消。全部寫入使用 BEGIN IMMEDIATE，維持 scope 隔離。
+- 新增五項測試：暫停持久化、恢復條件重驗、取消範圍、清除保留不確定證據、並行取消/領取。未執行本地測試，等待 CI。MockGate 時效與正式證據驗證仍未實作；下一任務 M03-T06。

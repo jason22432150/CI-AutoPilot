@@ -161,6 +161,48 @@ class MessageQueue:
                 if result.rowcount != 1:
                     raise RuntimeError("Pending item changed unexpectedly")
 
+    def is_paused(self):
+        with closing(self._connect()) as db:
+            row = db.execute("SELECT paused FROM queue_settings WHERE binding=?",
+                             (self.scope.binding,)).fetchone()
+            return bool(row and row[0])
+
+    def _set_paused(self, paused):
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("""INSERT INTO queue_settings(binding,paused) VALUES (?,?)
+                ON CONFLICT(binding) DO UPDATE SET paused=excluded.paused""",
+                (self.scope.binding, int(paused)))
+
+    def pause(self):
+        """Stop new local reservations; leave existing reservations intact."""
+        self._set_paused(True)
+
+    def resume(self):
+        """Allow fresh reservation checks, never replay or dispatch an item."""
+        self._set_paused(False)
+
+    def cancel(self, item_id):
+        """Cancel a pending local item only, not a remote operation."""
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            result = db.execute("""UPDATE queue_items SET state='cancelled',
+                updated_at=CURRENT_TIMESTAMP WHERE item_id=? AND binding=?
+                AND conversation_key=? AND state='pending'""",
+                (item_id, self.scope.binding, self.scope.conversation_key))
+            if result.rowcount != 1:
+                raise ValueError("Item is not pending in this scope")
+
+    def clear_pending(self):
+        """Cancel all currently pending local items, retaining their records."""
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            result = db.execute("""UPDATE queue_items SET state='cancelled',
+                updated_at=CURRENT_TIMESTAMP WHERE binding=?
+                AND conversation_key=? AND state='pending'""",
+                (self.scope.binding, self.scope.conversation_key))
+            return result.rowcount
+
     def reserve_next(self, *, gate=None):
         """Atomically reserve one fixture item, or return None.
 
