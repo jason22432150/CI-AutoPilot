@@ -212,3 +212,9 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 - 本機只對新模組執行 `python -m unittest -v test_queue_schema.py`：11/11 success；另執行 Python compileall 通過。新增 CI 編譯檢查 queue_schema.py，等待三平台完整測試。
 - 本次 GitHub Commit 與實際 CI Run 在提交完成後核對；未取得前不宣稱驗證成功。M03-T01 標記「等待 CI」；M03-T02 佇列服務與跨專案隔離尚未開始。M01-T04 Chrome/macOS A–H 實機驗收、PR #1 合併審查及 M02 原 Chat 對話自動閉環仍未完成。
 - 本次提交前按已驗收任務計數：核心 3/60（5%），M01 2/5、M02 1/6、M03 0/7，選配 0/1；M03-T01 於三平台必要 CI 成功及驗收條件再評估是否計入，不以原型替代正式整合。
+
+## M03-T02-R01 — 獨立佇列與原子保留
+- M03-T01-R01 SHA 6a21e1d853ba2237e7a8d129987a51209e889873：Cross-platform CI #125 (47731278738, push, attempt 1) 與 #126 (47731283007, PR #2, attempt 1)，均 success，三平台各 3/3。M03-T01 離線 Migration 驗收完成；核心 4/60，M03 1/7，選配 0/1。
+- 新增 message_queue.py：持久專案 ID + 既有 ledger binding 隔離；沿用 canonical_url 與既有對話 ID 大小寫正規化；同一對話跨專案共用 in-flight 限制。BEGIN IMMEDIATE 交易保留一筆手動 fixture，未確認保留跨重啟阻止再領取；未知條件、暫停、blocked 停止新保留。
+- 12 項離線回歸測試：持久化、FIFO、跨專案及對話別名、並行競爭、錯誤輸入、暫停、不確定狀態、既有資料保留。尚未取得本 commit CI，不先宣告成功。
+- 僅內部 API，不接 GUI、Native Host、真實 ChatGPT 或 CI 派發。現有 ledger 不改動。與手動舊模式共同運行的跨機制排他、可信完成、停止、復原、條件及優先級調度仍待後續任務；不得將 reserved 視為送出或自動清除。M03-T03 待開始；M01 真實驗收及 M02 原對話整合阻礙不變。
