@@ -61,6 +61,50 @@ class TestDesktopGUI(unittest.TestCase):
         self.assertFalse(other.queue.is_paused())
         self.assertFalse(self.errors)
 
+    def test_queue_panel_lifecycle_and_uncertain_protection(self):
+        panel = self.app.panels[0]
+        window = panel.show_queue()
+        self.assertIsNotNone(window)
+        with patch("queue_panel.simpledialog.askstring", return_value="first"), \
+                patch("queue_panel.simpledialog.askinteger", return_value=10):
+            window.buttons["新增"].invoke()
+        first = window.view.get_children()[0]
+        window.view.selection_set(first)
+        window.sync_buttons()
+        with patch("queue_panel.simpledialog.askstring", return_value="edited"):
+            window.buttons["編輯"].invoke()
+        self.assertEqual(window.queue.details()[0].prompt, "edited")
+        self.assertEqual(window.queue.details()[0].priority, 10)
+        self.assertEqual(window.queue.reserve_next().item_id, first)
+        window.queue.mark_timeout(first)
+        second = window.queue.enqueue("delete me")
+        third = window.queue.enqueue("cancel me")
+        window.refresh()
+        window.view.selection_set(first)
+        window.sync_buttons()
+        for label in ("編輯", "刪除", "取消", "上移", "下移"):
+            self.assertTrue(window.buttons[label].instate(["disabled"]))
+        window.view.selection_set(second)
+        window.sync_buttons()
+        with patch("queue_panel.messagebox.askyesno", return_value=False):
+            window.buttons["刪除"].invoke()
+        self.assertTrue(window.view.exists(second))
+        with patch("queue_panel.messagebox.askyesno", return_value=True):
+            window.buttons["刪除"].invoke()
+            window.buttons["清除等待"].invoke()
+        self.assertFalse(window.view.exists(second))
+        window.buttons["暫停"].invoke()
+        window.window.destroy()
+        reopened = panel.show_queue()
+        self.assertIsNotNone(reopened)
+        self.addCleanup(reopened.window.destroy)
+        self.assertEqual(reopened.status.get(), "已暫停")
+        self.assertEqual([(i.item_id, i.state) for i in reopened.queue.items()],
+                         [(first, "send_uncertain"), (third, "cancelled")])
+        reopened.buttons["恢復"].invoke()
+        self.assertIsNone(reopened.queue.reserve_next())
+        self.assertFalse(self.errors)
+
     def test_widgets_and_multi_project(self):
         self.assertEqual(len(self.app.panels), 1)
         self.app.add(new_project(dict(repo="owner/other")))
