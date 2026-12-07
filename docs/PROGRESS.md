@@ -218,3 +218,8 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 - 新增 message_queue.py：持久專案 ID + 既有 ledger binding 隔離；沿用 canonical_url 與既有對話 ID 大小寫正規化；同一對話跨專案共用 in-flight 限制。BEGIN IMMEDIATE 交易保留一筆手動 fixture，未確認保留跨重啟阻止再領取；未知條件、暫停、blocked 停止新保留。
 - 12 項離線回歸測試：持久化、FIFO、跨專案及對話別名、並行競爭、錯誤輸入、暫停、不確定狀態、既有資料保留。尚未取得本 commit CI，不先宣告成功。
 - 僅內部 API，不接 GUI、Native Host、真實 ChatGPT 或 CI 派發。現有 ledger 不改動。與手動舊模式共同運行的跨機制排他、可信完成、停止、復原、條件及優先級調度仍待後續任務；不得將 reserved 視為送出或自動清除。M03-T03 待開始；M01 真實驗收及 M02 原對話整合阻礙不變。
+
+## M03-T03-R01 — 新增、編輯、刪除及排序
+- M03-T02-R01 SHA b29ab762e854045a8cc9beebc18187f121d321fd：Cross-platform CI #127 (47733359394, push) 與 #128 (47733366019, pull_request)，皆 success，三平台各 3/3；run attempt 未取得。核心 5/60，M03 2/7。
+- 依 TASKS.md，T03 僅操作 pending 項目。新增 edit/delete/reorder；同一 SQLite BEGIN IMMEDIATE 交易內核對 scope/state，排序要求完整 pending ID 集合，保留非 pending 位置。未改 schema、ledger 或正式派送。
+- 新增七項離線回歸測試，包含持久化排序、跨專案拒絕、保留狀態、無效輸入、並行編輯及原子領取。尚未執行測試或取得本 commit CI；等待 CI 驗收。下一任務 M03-T04（優先級及條件觸發）。

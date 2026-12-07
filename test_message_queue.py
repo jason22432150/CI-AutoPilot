@@ -127,5 +127,73 @@ class TestMessageQueue(unittest.TestCase):
             self.assertEqual(db.execute("SELECT event FROM receipts").fetchall(), [("keep",)])
 
 
+    def test_edit_delete_pending(self):
+        a = self.queue.enqueue("a")
+        b = self.queue.enqueue("b")
+        self.queue.edit(a, "edited")
+        self.queue.delete(b)
+        self.assertEqual([(i.item_id, i.prompt) for i in self.other().items()],
+                         [(a, "edited")])
+
+    def test_reorder_persists_and_drives_fifo(self):
+        a, b, c = [self.queue.enqueue(x) for x in ("a", "b", "c")]
+        self.queue.reorder([c, a, b])
+        self.assertEqual([i.item_id for i in self.other().items()], [c, a, b])
+        self.assertEqual(self.other().reserve_next().item_id, c)
+
+    def test_mutations_refuse_reserved_and_foreign_items(self):
+        a, b = [self.queue.enqueue(x) for x in ("a", "b")]
+        foreign = self.other(id="other")
+        c = foreign.enqueue("c")
+        self.queue.reserve_next()
+        for item in (a, c, "missing"):
+            with self.assertRaises(ValueError):
+                self.queue.edit(item, "bad")
+            with self.assertRaises(ValueError):
+                self.queue.delete(item)
+            with self.assertRaises(ValueError):
+                self.queue.reorder([b, item])
+        self.assertEqual([i.state for i in self.queue.items()], ["reserved", "pending"])
+        self.assertEqual(foreign.items()[0].prompt, "c")
+
+    def test_reorder_rejects_stale_and_duplicate_sets(self):
+        a, b, c = [self.queue.enqueue(x) for x in ("a", "b", "c")]
+        for order in ([b, a], [a, a, c], [a, b, "foreign"]):
+            with self.assertRaises(ValueError):
+                self.queue.reorder(order)
+            self.assertEqual([i.item_id for i in self.queue.items()], [a, b, c])
+
+    def test_reorder_leaves_reserved_position_unchanged(self):
+        a, b, c = [self.queue.enqueue(x) for x in ("a", "b", "c")]
+        self.queue.reserve_next()
+        self.queue.reorder([c, b])
+        self.assertEqual([i.item_id for i in self.other().items()], [a, c, b])
+        self.assertEqual(self.queue.items()[0].state, "reserved")
+
+    def test_invalid_edit_preserves_prompt(self):
+        a = self.queue.enqueue("a")
+        for prompt in (" ", None, "x" * 2001):
+            with self.assertRaises(ValueError):
+                self.queue.edit(a, prompt)
+        self.assertEqual(self.queue.items()[0].prompt, "a")
+
+    def test_edit_races_reservation(self):
+        a = self.queue.enqueue("a")
+
+        def edit():
+            try:
+                self.other().edit(a, "edited")
+                return True
+            except ValueError:
+                return False
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            e = pool.submit(edit)
+            r = pool.submit(self.other().reserve_next)
+            edited, reserved = e.result(), r.result()
+        self.assertEqual(reserved.prompt, "edited" if edited else "a")
+        self.assertEqual(self.queue.items()[0].prompt, reserved.prompt)
+
+
 if __name__ == "__main__":
     unittest.main()

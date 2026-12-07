@@ -85,6 +85,57 @@ class MessageQueue:
                 (self.scope.binding, self.scope.conversation_key)).fetchall()
             return [QueueItem(*row) for row in rows]
 
+    def edit(self, item_id, prompt):
+        """Edit a pending item in this scope; refuse stale or foreign IDs."""
+        if (not isinstance(prompt, str) or not prompt.strip()
+                or len(prompt.encode("utf-16-le")) > 4000):
+            raise ValueError("Invalid prompt")
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            result = db.execute("""UPDATE queue_items SET prompt=?,
+                updated_at=CURRENT_TIMESTAMP WHERE item_id=? AND binding=?
+                AND conversation_key=? AND state='pending'""",
+                (prompt, item_id, self.scope.binding, self.scope.conversation_key))
+            if result.rowcount != 1:
+                raise ValueError("Item is not pending in this scope")
+
+    def delete(self, item_id):
+        """Delete only a pending item; never remove in-flight evidence."""
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            result = db.execute("""DELETE FROM queue_items WHERE item_id=?
+                AND binding=? AND conversation_key=? AND state='pending'""",
+                (item_id, self.scope.binding, self.scope.conversation_key))
+            if result.rowcount != 1:
+                raise ValueError("Item is not pending in this scope")
+
+    def reorder(self, item_ids):
+        """Reorder the exact pending set, retaining non-pending positions.
+
+        A stale snapshot, duplicate, foreign ID or missing item is rejected
+        atomically; no partial reorder is committed.
+        """
+        if not isinstance(item_ids, (list, tuple)):
+            raise ValueError("Expected ordered pending IDs")
+        ids = tuple(item_ids)
+        if any(not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
+            raise ValueError("Invalid or duplicate pending IDs")
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute("""SELECT item_id,position FROM queue_items
+                WHERE binding=? AND conversation_key=? AND state='pending'
+                ORDER BY position,item_id""",
+                (self.scope.binding, self.scope.conversation_key)).fetchall()
+            if set(ids) != {row[0] for row in rows}:
+                raise ValueError("Pending set changed or contains foreign IDs")
+            for item_id, (_, position) in zip(ids, rows):
+                result = db.execute("""UPDATE queue_items SET position=?,
+                    updated_at=CURRENT_TIMESTAMP WHERE item_id=? AND binding=?
+                    AND conversation_key=? AND state='pending'""",
+                    (position, item_id, self.scope.binding, self.scope.conversation_key))
+                if result.rowcount != 1:
+                    raise RuntimeError("Pending item changed unexpectedly")
+
     def reserve_next(self):
         """Atomically reserve one manual fixture item, or return None.
 
