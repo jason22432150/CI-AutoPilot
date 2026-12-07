@@ -250,3 +250,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M03-T07-R02 — GUI 生命週期補強
 - R01 be83d6c11315373ad5bc4b0c6d98bd8882208922：CI #139 (47790003879 push) / #140 (47790014847 pull_request) 均成功，6/6 jobs；attempt 未取得。
 - 新增確認後刪除 pending、批次取消 pending、依選取狀態停用操作、保留重新整理選取；錯誤提示後要求重新整理。新增 GUI 生命週期測試，涵蓋新增、編輯、取消確認、刪除、清除、重開、暫停與不確定狀態保留。未執行本地測試，等待 CI；核心仍 9/60、M03 6/7。未接正式派發。
+
+## M03-T07-R02 驗收與 M04-T01-R01 — 離線狀態事件模型
+- M03-T07-R02 SHA 879b2cf293af26dc48ac94420e5fd26b16aff147：CI #141 (47790457144 push) / #142 (47790472306 pull_request) 均 success，6/6 jobs；#142 原 macOS Job 146531182133 取消，針對 Job 重跑後 146547671873 成功，attempt 實際數值未取得，取消根因未確認。M03 離線驗收 7/7；核心 10/60。正式派發與跨機制排他仍未驗收。
+- M04-T01 新增 ai_events.py：不可變 scope/observation/assessment、來源與事件種類白名單、缺少或錯綁定證據保持 unknown、工具回報僅 pending_confirmation，ACK/導航不能證明完成；離線完整回覆分類需對應來源及兩個明確旗標。不是可信授權、不是狀態轉移器，不接 GUI、Ledger、Adapter 或遠端。未實作重播/順序/持久化/真實來源驗證；後續 M04 任務處理。新增六項離線測試，未執行本機測試，等待本 commit CI。核心仍 10/60、M04 0/6。
