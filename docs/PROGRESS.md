@@ -278,3 +278,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M04-T06-R02 — 持久化安全補強
 - R01 cbec421cd2031e124fe496261452e42987b8ee75：CI #153 (47823703127 push) / #154 (47823714844 pull_request) 均 success，6/6 jobs；attempt 未取得。核心 15/60，M04 5/6，待補強驗收。
 - 限定原始 fixture DDL，交易內核對 table/index 定義及 quick_check，拒絕錯誤主鍵、索引與額外物件；本機 terminal observation 持久化。新增六項測試：spawn 跨程序競爭、錯誤索引、錯誤主鍵、異常競爭、寫入失敗、終止事件。沒有 migration、正式資料庫寫入、遠端派發或自動解鎖。異常詳細原因仍未持久化；本機 schema 檢查非防惡意資料修改。未執行本機測試，等待 CI。
+
+## M05-T01-R01 — 離線 CI 關聯
+- M04-T06-R02 de40499da7af15828b70dfeeae5f81c7ffac2bce：CI #155 (47845598439 push) 重跑後 success / #156 (47845618072 pull_request) success，6/6 jobs；實際 attempt 未取得，前兩次 macOS 取消根因未確認。M04 離線 6/6，核心 16/60。
+- 新增 ai_ci.py，沿用 QueueScope/TurnScope 及既有 repo/workflow 解析，檢查專案、對話、輪次、repo、branch、SHA、workflow、event 與正整數 run ID/number/attempt，缺值不推算。六項測試。僅關聯 fixture candidate，不驗證真實事件來源、完成結果、必要 workflow 集合的整體成功、PR head、run 新舊或授權；不接正式派發，既有 completed_key 預設 attempt 行為未修改。M01/M02 正式整合未驗收。未執行本機測試，等待 CI。
