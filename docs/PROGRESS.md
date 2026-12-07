@@ -286,3 +286,8 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M05-T02-R01 — 離線 CI 成功續接候選
 - M05-T01-R01 725a13f825309c7fa57c3d489bca0feacb0e5ec8：CI #157 (47875640503 push) / #158 (47875659811 pull_request) success，6/6 jobs，attempt 未取得；核心 17/60，M05 1/8（離線）。
 - 新增 ai_ci_success.py：明確要求 workflow/event 集合、各項唯一且 completed/success、同 scope/SHA 任務驗收；拒絕缺失、取消、跳過、中立、重複、跨 scope 及不明 attempt。六項單元測試。僅 fixture 判斷，不接正式調度；必要檢查集合與任務驗收由呼叫端提供，未驗證真實 job 明細、事件認證、最新 run 或持久去重（後續任務）。未執行本機測試，等待 CI。
+
+## M05-T03-R01 — 離線 CI 失敗證據審查（2026-12-08）
+- M05-T02-R01 SHA 648b4bb01c777ea31c0ba275ff6ba9838dd8e53b：Cross-platform CI #159 / 47880180663 / push / attempt 1 與 #160 / 47880194404 / PR #2 / attempt 1，皆 completed/success，各三平台 3/3。M05-T02 的**離線候選**驗收完成；M05 2/8，核心 18/60（30%），選配 0/1；不代表正式 ChatGPT 自動續接。
+- 新增 `ai_ci_failure.py`：對應預期綁定、SHA、workflow、event、run id/number/attempt 的失敗候選，拒絕非失敗狀態、跨專案/輪次、不同 run、重複 Job/Step 及無效資料。要求 Job/Step 日誌摘要的離線 fixture 證據；回傳僅含 Job ID/Step 編號，不回傳原始日誌內容。timeout 不推定為程式錯誤。
+- 新增 `test_ai_ci_failure.py` 九項離線測試及 CI 編譯檢查。所有根因仍需從真實、相符 GitHub Actions Job/Step 日誌確認；不讀取機密、未連正式 CI 查詢或派發、不進行自動修正，也不跳過測試與安全檢查。此次新 commit 的 CI 尚待核對。M05-T03 **開發中、不計完成**；下一步驗證此次 CI，並擴充經授權的真實失敗診斷與有根因證據的修正。
