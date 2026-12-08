@@ -335,3 +335,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M05-T03-R12 — read-only commit file evidence
 - R11 71331d354fd352a474eb2fe5bfbec740d3418819: CI #181 (48042544760 push) / #182 (48042555606 PR #2), attempt 1, both success, 6/6 jobs. Core 18/60, M05 2/8 unchanged.
 - Add read-only commit file metadata collector with exact SHA, single parent, branch head recheck, bounded five-file scope, empty second page check and duplicate rejection. Seven mock tests and compile check. Actual R11 commit metadata inspected via connector; new collector not yet exercised against real API. No patch content semantic review, authorization or dispatch. Await CI; next isolated live API smoke and integration.
+
+## M05-T03-R13 — isolated live commit diff smoke
+- R12 e122b94b659ea1d24fc2523e128333b8c9be01e9: CI #183 (48043449067 push) / #184 (48043456162 PR #2), attempt 1, both success, 6/6 jobs. Core 18/60, M05 2/8 unchanged.
+- Add isolated push-only smoke using contents:read ephemeral token to exercise actual collect_diff against R13 commit, fixed R12 parent and exact three expected file/status entries. No raw patch output, no real repair approval, no edits or dispatch from runtime. No local execution. Await live smoke and cross-platform CI. This validates metadata only; integrated repair/authorization and semantic review remain pending.
