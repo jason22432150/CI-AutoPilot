@@ -299,3 +299,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M05-T03-R03 — bounded job log retrieval
 - R02 06f0338553632847d2c2d5828e61548346ed3d35: CI #163 (47970879903 push) / #164 (47970887741 PR #2), attempt 1, both success, 6/6 jobs. Core 18/60, M05 2/8 unchanged.
 - Add ai_ci_logs.py: verified TLS, single approved storage redirect, fresh credential-free request, bounded job count and bytes, deadline, final metadata recheck. Raw logs discarded; only job-level receipt returned, no step attribution, redaction claim, root-cause inference or dispatch. Seven mock tests plus compile check. No local test execution or live failure log validation. Next: CI verification and safe step-specific evidence extraction.
+
+## M05-T03-R04 — fixed-vocabulary job log hints
+- R03 c36072094d5f2b23dfb10ccb15f3973baa99c4e1: CI #165 (47983850085 push) / #166 (47983858601 PR #2), attempt 1, both success, 6/6 jobs. Core 18/60, M05 2/8 unchanged.
+- Add fixed-category job-level hints for test, compile, dependency, security and infrastructure patterns. Raw text never returned; no claim of full redaction, step attribution, root cause, or dispatch. Integrate with bounded retrieval and final metadata recheck. Six mock/unit tests and compile check; no local or real failed log validation. Step-level attribution requires independent reliable evidence; next verify CI and investigate supported step log evidence.

@@ -1,6 +1,6 @@
 """Bounded, read-only GitHub job log retrieval. Raw logs never leave this module.
 
-Job logs are not step-specific evidence. Return only a receipt indicating
+Job logs are not step-specific evidence. Return only a receipt and fixed-category hints indicating
 that a nonempty job log was obtained; never infer a root cause or dispatch.
 """
 from dataclasses import dataclass
@@ -9,6 +9,7 @@ import urllib.error
 import urllib.request
 
 from ai_ci_metadata import collect_failed_steps
+from ai_ci_log_hints import classify_job_log, LogHints
 from artifact_download import allowed_storage
 from autopilot import normalize_repo
 from github_tls import NoRedirect, github_context
@@ -22,8 +23,9 @@ class LogReceipt:
     run_id: int
     attempt: int
     received: bool
+    hints: LogHints | None = None
 
-def _read_log(opener, path, token):
+def _read_log(opener, path, token, *, classify=False):
     request = urllib.request.Request("https://api.github.com" + path, headers={
         "Authorization": "Bearer " + token,
         "Accept": "application/vnd.github+json",
@@ -46,6 +48,7 @@ def _read_log(opener, path, token):
     deadline = time.monotonic() + 60
     size = 0
     nonempty = False
+    chunks = []
     try:
         with opener.open(request, timeout=15) as response:
             if response.status != 200 or response.headers.get("Content-Encoding", "identity").lower() != "identity":
@@ -65,10 +68,14 @@ def _read_log(opener, path, token):
                 if size > MAX_BYTES:
                     raise ValueError("log exceeds limit")
                 nonempty = nonempty or bool(block.strip())
+                if classify:
+                    chunks.append(block)
             if length is not None and size != int(length):
                 raise ValueError("incomplete log")
             if not nonempty:
                 raise ValueError("empty log")
+            if classify:
+                return classify_job_log(b"".join(chunks))
     except Exception:
         # Storage exceptions can contain the signed URL; never propagate them.
         raise ValueError("job log retrieval failed") from None
@@ -88,11 +95,11 @@ def collect_log_receipts(client, expected, check):
     receipts = []
     for job in jobs:
         try:
-            _read_log(opener, prefix + str(job) + "/logs", token)
+            hints = _read_log(opener, prefix + str(job) + "/logs", token, classify=True)
         except Exception:
             raise ValueError("job log retrieval failed") from None
         receipts.append(LogReceipt(job, check.observation.run_id,
-                                   check.observation.attempt, True))
+                                   check.observation.attempt, True, hints))
     if collect_failed_steps(client, expected, check) != steps:
         raise ValueError("failure metadata changed")
     return tuple(receipts)
