@@ -331,3 +331,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M05-T03-R11 — offline diff and replacement CI candidate
 - R10 19dc7cad164c825c54f51567e5455aa33a1a1232: CI #179 (48032309606 push) attempt 1 success; #180 (48032321773 PR #2) attempt 1 macOS cancelled, logs unavailable, attempt 2 success. Verified all three platform jobs and required steps in each successful attempt. Core 18/60, M05 2/8 unchanged.
 - Add offline diff scope and replacement CI correlation: exact base/head, direct parent, complete modified-file list, proposal scope, distinct new run IDs and required workflow/event acceptance. Eight fixture tests. No authenticated Git diff ingestion, semantic safety proof, production authorization or dispatch. Local tests not run. Next verify CI, then live read-only diff integration.
+
+## M05-T03-R12 — read-only commit file evidence
+- R11 71331d354fd352a474eb2fe5bfbec740d3418819: CI #181 (48042544760 push) / #182 (48042555606 PR #2), attempt 1, both success, 6/6 jobs. Core 18/60, M05 2/8 unchanged.
+- Add read-only commit file metadata collector with exact SHA, single parent, branch head recheck, bounded five-file scope, empty second page check and duplicate rejection. Seven mock tests and compile check. Actual R11 commit metadata inspected via connector; new collector not yet exercised against real API. No patch content semantic review, authorization or dispatch. Await CI; next isolated live API smoke and integration.
