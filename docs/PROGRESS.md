@@ -362,3 +362,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M05-T03-R19 — desktop explicit manual review candidate
 - R18 698ac3451c1aec5bb72f9e472a0f5abef09e22ff: CI #195 (48057744290 push) / #196 (48057759904 PR), attempt 1, both success, 6/6 jobs and required steps. Core offline candidate 18/60, M05 2/8 unchanged.
 - Add explicit desktop human review dialog selecting failed Run ID, compile/test category and up to five existing source paths; revalidate current CI, evidence, file metadata and generation. Candidate only, no persistent approval or dispatch; GitHub contents metadata alone does not prove regular file mode or semantic safety. Four new mock tests. Local tests not run. Next validate CI and integrate durable pre-edit consent only after exact content and authenticated transport requirements are resolved.
+
+## M05-T03-R20 — bind candidate scope to Git tree blobs
+- R19 fbec81d8d52c60539f1aecd58671ae10315e5b10: CI #197 (48058572274 push) / #198 (48058589353 PR), attempt 1, both success, 6/6 jobs and required steps. Core offline candidate 18/60, M05 2/8 unchanged.
+- Replace Contents metadata with exact Git commit/root tree validation; require unique 100644 blob entries and record candidate blob SHA. Reject truncated tree, symlinks, executable files and submodules. Updated mock test plus four subcases. No durable consent or dispatch; actual API path and local tests not exercised. Await CI.

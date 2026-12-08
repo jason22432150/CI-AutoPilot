@@ -55,12 +55,13 @@ class TestDiagnostic(unittest.TestCase):
         self.assertIn("其他失敗 Run",result)
 
     def test_manual_review_candidate(self):
-        self.client.get.return_value={"type":"file","path":"timing.py"}
+        self.client.get.side_effect=[{"sha":self.sha,"tree":{"sha":"c"*40}}, {"sha":"c"*40,"truncated":False,"tree":[{"path":"timing.py","mode":"100644","type":"blob","sha":"d"*40}]}]
         with patch("ai_ci_diagnostic.collect_failed_steps",return_value=((5,6),)), patch("ai_ci_diagnostic.propose_repair",return_value=RepairProposal("proposal_requires_explicit_authorization",("timing.py",))):
             result=manual_review(self.client,self.cfg,self.key(),123,"compile",("timing.py",))
         self.assertTrue(result.candidate)
         self.assertIn("尚未授權",result.summary)
-        self.client.get.assert_called_once_with("/repos/owner/repo/contents/timing.py",{"ref":self.sha})
+        self.assertEqual(result.blobs,(("timing.py","d"*40),))
+        self.assertEqual(self.client.get.call_count,2)
     def test_manual_review_protected_path(self):
         with self.assertRaises(ValueError):
             manual_review(self.client,self.cfg,self.key(),123,"compile",("test_timing.py",))
@@ -73,3 +74,12 @@ class TestDiagnostic(unittest.TestCase):
     def test_manual_review_stale(self):
         with self.assertRaises(ValueError):
             manual_review(self.client,self.cfg,("b"*40,self.key()[1]),123,"compile",("timing.py",))
+
+    def test_manual_review_rejects_nonregular_or_truncated_tree(self):
+        for mode, truncated in (("120000",False),("160000",False),("100755",False),("100644",True)):
+            with self.subTest(mode=mode,truncated=truncated):
+                self.client.get.side_effect=[{"sha":self.sha,"tree":{"sha":"c"*40}},
+                    {"sha":"c"*40,"truncated":truncated,"tree":[{"path":"timing.py","mode":mode,"type":"blob","sha":"d"*40}]}]
+                with patch("ai_ci_diagnostic.collect_failed_steps",return_value=((5,6),)), patch("ai_ci_diagnostic.propose_repair",return_value=RepairProposal("proposal_requires_explicit_authorization",("timing.py",))):
+                    with self.assertRaises(ValueError):
+                        manual_review(self.client,self.cfg,self.key(),123,"compile",("timing.py",))
