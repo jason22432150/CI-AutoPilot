@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
-from ai_ci_diagnostic import diagnostic_summary
+from ai_ci_diagnostic import diagnostic_summary, manual_review
+from ai_ci_repair import RepairProposal
 from ai_ci_review import ReviewCandidate
 
 class TestDiagnostic(unittest.TestCase):
@@ -52,3 +53,23 @@ class TestDiagnostic(unittest.TestCase):
             result=diagnostic_summary(self.client,self.cfg,key)
         review.assert_called_once()
         self.assertIn("其他失敗 Run",result)
+
+    def test_manual_review_candidate(self):
+        self.client.get.return_value={"type":"file","path":"timing.py"}
+        with patch("ai_ci_diagnostic.collect_failed_steps",return_value=((5,6),)), patch("ai_ci_diagnostic.propose_repair",return_value=RepairProposal("proposal_requires_explicit_authorization",("timing.py",))):
+            result=manual_review(self.client,self.cfg,self.key(),123,"compile",("timing.py",))
+        self.assertTrue(result.candidate)
+        self.assertIn("尚未授權",result.summary)
+        self.client.get.assert_called_once_with("/repos/owner/repo/contents/timing.py",{"ref":self.sha})
+    def test_manual_review_protected_path(self):
+        with self.assertRaises(ValueError):
+            manual_review(self.client,self.cfg,self.key(),123,"compile",("test_timing.py",))
+        self.client.snapshot.assert_not_called()
+    def test_manual_review_missing_evidence(self):
+        with patch("ai_ci_diagnostic.collect_failed_steps",return_value=((5,6),)), patch("ai_ci_diagnostic.propose_repair",return_value=RepairProposal("evidence_requires_review")):
+            result=manual_review(self.client,self.cfg,self.key(),123,"compile",("timing.py",))
+        self.assertFalse(result.candidate)
+        self.client.get.assert_not_called()
+    def test_manual_review_stale(self):
+        with self.assertRaises(ValueError):
+            manual_review(self.client,self.cfg,("b"*40,self.key()[1]),123,"compile",("timing.py",))

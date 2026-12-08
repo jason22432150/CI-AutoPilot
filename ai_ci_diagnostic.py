@@ -4,6 +4,10 @@ from ai_ci import CIExpectation, CIObservation, correlate
 from ai_ci_success import CompletedCheck
 from ai_ci_metadata import collect_failed_steps
 from ai_ci_review import prepare_failure_review, ReviewCandidate, CATEGORIES
+from ai_ci_repair import ReviewAttestation, propose_repair, _source_path
+from dataclasses import dataclass
+from urllib.parse import quote
+from autopilot import normalize_repo
 
 _LABELS = dict(compile='編譯／語法', dependency='相依套件', infrastructure='基礎設施', security='安全稽核', test='測試')
 
@@ -62,3 +66,50 @@ def diagnostic_summary(client, cfg, key):
     if completed_key(ids,new_sha,new_runs) != key:
         raise ValueError("CI changed")
     return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class ManualReview:
+    summary: str
+    paths: tuple[str, ...] = ()
+    candidate: bool = False
+
+def manual_review(client, cfg, key, run_id, category, paths):
+    """Explicit human review input, not authorization or verified root cause."""
+    if (type(run_id) is not int or run_id <= 0 or category not in ("compile", "test")
+            or type(paths) is not tuple or not 0 < len(paths) <= 5
+            or not all(_source_path(p) for p in paths) or len(set(paths)) != len(paths)):
+        raise ValueError("unsupported review scope")
+    ids = parse_workflow_ids(cfg["ids"])
+    sha, runs = client.snapshot(cfg["repo"], cfg["branch"])
+    if completed_key(ids, sha, runs) != key:
+        raise ValueError("stale CI")
+    selected = [r for r in runs if r.get("id") == run_id and r.get("head_sha") == sha
+                and r.get("workflow_id") in ids]
+    if len(selected) != 1:
+        raise ValueError("ambiguous CI")
+    run = selected[0]
+    expected = CIExpectation.from_config(cfg,"manual-review",sha,run.get("event"))
+    obs = CIObservation(expected.scope,run.get("repository",{}).get("full_name"),
+                        run.get("head_branch"),sha,run.get("workflow_id"),
+                        run.get("event"),run_id,run.get("run_number"),run.get("run_attempt"))
+    check = CompletedCheck(obs,run.get("status"),run.get("conclusion"))
+    if not correlate(expected,obs) or check.status != "completed" or check.conclusion != "failure":
+        raise ValueError("unmatched failure")
+    steps = collect_failed_steps(client,expected,check)
+    proposal = propose_repair(client,expected,check,ReviewAttestation(obs,steps,category,paths,True))
+    if proposal.reason != "proposal_requires_explicit_authorization":
+        return ManualReview("證據或範圍不符合；請人工核對。")
+    # Require existing regular file metadata at the exact failed commit.
+    for path in proposal.paths:
+        data = client.get("/repos/" + normalize_repo(expected.repository) + "/contents/" +
+                          quote(path,safe=""), {"ref":sha})
+        if (type(data) is not dict or data.get("type") != "file" or data.get("path") != path
+                or data.get("target") is not None or data.get("submodule_git_url") is not None):
+            raise ValueError("unsupported file")
+    latest_sha, latest_runs = client.snapshot(cfg["repo"],cfg["branch"])
+    if completed_key(ids,latest_sha,latest_runs) != key:
+        raise ValueError("CI changed")
+    return ManualReview(f"CI #{obs.run_number} / Attempt {obs.attempt} / Run ID {run_id}\n"
+                        f"Commit: {sha}\n人工審查範圍候選；尚未授權修正。",
+                        proposal.paths, True)
