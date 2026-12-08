@@ -25,11 +25,11 @@ class LogReceipt:
     received: bool
     hints: LogHints | None = None
 
-def _read_log(opener, path, token, *, classify=False):
+def _read_log(opener, path, token, *, classify=False, api_version="2022-11-28"):
     request = urllib.request.Request("https://api.github.com" + path, headers={
         "Authorization": "Bearer " + token,
         "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
+        "X-GitHub-Api-Version": api_version,
         "User-Agent": "CI-AutoPilot"})
     try:
         with opener.open(request, timeout=15):
