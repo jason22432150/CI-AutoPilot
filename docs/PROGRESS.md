@@ -312,3 +312,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 - R05 c660213e741ac3337dc6f9c3fe50b8e0b87ada52: CI #169 (48005557260 push) / #170 (48005565632 PR #2), attempt 1, both success, 6/6 jobs. Core 18/60, M05 2/8 unchanged.
 - Historical CI #132 (47755783348 attempt 1, SHA 13456fde02f2312b0554d3a4269b4f2dd1439f82) returned three failed Unit tests steps #6 via job API; connector rejected step log endpoint, not proof of API failure. No live log validation or root cause claim.
 - Add review contract requiring exact failed step coverage, current attempt, fixed vocabulary, repeated metadata verification, manual review only. Nine mock tests, compile check; no local execution. Next verify CI and obtain authorized real step log evidence; no automatic dispatch or fix.
+
+## M05-T03-R07 — isolated historical log smoke
+- R06 9314fd22b3bb2ecdc1cd983b691643d14af58896: CI #171 (48010419144 push) / #172 (48010429378 PR #2), attempt 1, both success, 6/6 jobs. Core 18/60, M05 2/8 unchanged.
+- Add isolated push-only historical smoke on the development branch, using ephemeral GitHub Actions token with contents/actions read only. Fixed historical CI #132 and three failed step identities; no raw logs or exception text, no dispatch or repair. Workflow fails visibly if real log retrieval fails. No production permissions changed, no historical run re-executed. Historical fixture is not evidence of current failure. Await CI and live smoke; root cause review remains manual.
