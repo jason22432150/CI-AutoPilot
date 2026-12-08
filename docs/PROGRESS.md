@@ -354,3 +354,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M05-T03-R17 — desktop read-only CI diagnostic
 - R16 2b4dd6c750e1558d0aafa40fa668bf856a76396d: CI #191 (48053677939 push) / #192 (48053689521 PR), attempt 1, success, 6/6 jobs and required steps. Core offline candidate 18/60, M05 2/8 unchanged.
 - Add explicit desktop diagnostic button for non-success ready events. Background read-only snapshot and attempt-scoped failed Job/Step IDs, current event recheck, generation guard, bounded counts; no raw logs, receipt consumption, browser dispatch or automatic fix. Preserve manual continuation. Four unit tests and one Tk GUI integration test; local execution unavailable, await CI. Next integrate safe Step receipt hints into diagnostic, manual review remains required.
+
+## M05-T03-R18 — desktop step-log classification
+- R17 878cee5d737b04596ef7d61160488bd101b75b24: CI #193 (48055277529 push) / #194 (48055289681 PR), attempt 1, both success, 6/6 jobs and required steps. Core offline candidate 18/60, M05 2/8 unchanged.
+- Integrate existing prepare_failure_review in desktop diagnostic. Fixed Chinese category labels only; validate receipt summary and matching steps; preserve metadata when log review unavailable. At most one failed run log review per diagnostic, existing 20-step cap; other runs manual. Three new unit tests and updated existing mocks. No raw log output, repair authorization or dispatch. No local execution; await CI. Next explicit human review path with current evidence and bounded scope.
