@@ -5,11 +5,16 @@ import sys
 import sqlite3
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, messagebox, filedialog, simpledialog
 from pathlib import Path
 import webbrowser
 from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay, normalize_repo, parse_workflow_ids, workflow_summary, branch_advice
 from ledger import Ledger
+from ai_ci_diagnostic import diagnostic_summary, manual_review, ManualReview
+from ai_ci_review_history import ReviewHistory
+from message_queue import MessageQueue
+from queue_schema import QueueSchema, QueueMigrationError
+from queue_panel import QueuePanel
 from native_host import canonical_url
 from notifications import notify
 from app_icon import tk_icon
@@ -150,7 +155,28 @@ class ProjectPanel:
         self.log = tk.Text(frame, height=5, state="disabled")
         self.log.grid(row=9, column=0, columnspan=2, sticky="nsew")
         frame.rowconfigure(9, weight=1)
+        ttk.Button(frame, text="本機智慧佇列（實驗）", command=self.show_queue).grid(
+            row=14, column=0, columnspan=2, sticky="w", pady=4)
+        self.diagnostic_button = ActionButton(frame, text="CI 失敗診斷（唯讀）",
+            command=self.show_ci_diagnostic, state="disabled")
+        self.diagnostic_button.grid(row=15, column=0, columnspan=2, sticky="w", pady=4)
+        self.review_button = ActionButton(frame, text="人工審查修正範圍",
+            command=self.show_ci_review, state="disabled")
+        self.review_button.grid(row=15, column=1, sticky="e", pady=4)
         self.restore_hint(self.config())
+
+    def show_queue(self):
+        try:
+            cfg = self.config()
+            path = self.app.config_path.with_name("message-queue.sqlite3")
+            queue = MessageQueue(path, cfg)
+            # Dedicated file only. Never migrate the receipt ledger.
+            if not path.exists():
+                QueueSchema(path).migrate()
+            return QueuePanel(self.frame, queue)
+        except (ValueError, OSError, sqlite3.Error, QueueMigrationError) as exc:
+            messagebox.showerror("無法開啟佇列", str(exc), parent=self.frame)
+            return None
 
     def agent_dialog(self):
         if self.active:
@@ -608,6 +634,29 @@ class ProjectPanel:
                 continue
             if kind == "ready":
                 text, self.ready_key = text
+            if kind == "manual_review":
+                key, result = text
+                if self.ready and self.active and self.ready_key == key:
+                    self.review_button.set_enabled(True)
+                    if type(result) is ManualReview:
+                        review = result
+                        result = review.summary
+                        if review.candidate:
+                            result += "\n候選檔案：" + ", ".join(review.paths)
+                            try:
+                                history = ReviewHistory(self.app.config_path.with_name("review-history.sqlite3"))
+                                saved = history.record(self.active,key,review)
+                                result += "\n" + ("已保存歷史審查紀錄。" if saved else "此 Run／Attempt 已有歷史紀錄。")
+                            except Exception:
+                                result += "\n歷史紀錄保存失敗；未取得修正授權。"
+                    messagebox.showinfo("人工修正範圍審查", result, parent=self.frame)
+                continue
+            if kind == "diagnostic":
+                key, result = text
+                if self.ready and self.active and self.ready_key == key:
+                    self.diagnostic_button.set_enabled(True)
+                    messagebox.showinfo("CI 失敗診斷", result, parent=self.frame)
+                continue
             if kind == "verified":
                 self.finish_continue(text)
                 continue
@@ -628,6 +677,8 @@ class ProjectPanel:
                     self.status.set("任務狀態保存失敗：" + str(exc))
                     continue
                 self.ready = True
+                self.diagnostic_button.set_enabled(any(c != "success" for _, _, c in self.ready_key[1]))
+                self.review_button.set_enabled(any(c == "failure" for _, _, c in self.ready_key[1]))
                 self.next_button.set_enabled(True)
                 self.chrome_button.set_enabled(sys.platform == "darwin")
                 self.open_ready_dialog()
@@ -697,8 +748,62 @@ class ProjectPanel:
         self.set_locked(False)
         self.next_button.set_enabled(False)
         self.chrome_button.set_enabled(False)
+        self.diagnostic_button.set_enabled(False)
+        self.review_button.set_enabled(False)
         self.status.set("已停止" if not error else "已停止；狀態保存失敗：" + error)
         self.app.refresh_tab(self)
+
+    def show_ci_review(self):
+        if not self.ready or not self.active or self.ready_key is None:
+            return
+        generation, key, cfg = self.generation, self.ready_key, dict(self.active)
+        failed = [rid for rid, _, conclusion in key[1] if conclusion == "failure"]
+        if not failed:
+            return
+        run_id = simpledialog.askinteger("選擇失敗 Run", "請輸入 Run ID（不是 CI 編號）：" +
+                                         ", ".join(map(str, failed)), parent=self.frame)
+        if run_id not in failed:
+            return
+        category = simpledialog.askstring("人工根因分類", "請先到 GitHub 核對實際日誌；輸入 compile 或 test。",
+                                          parent=self.frame)
+        if category not in ("compile", "test"):
+            return
+        raw = simpledialog.askstring("候選修正範圍", "輸入已人工審查的 Python 檔名，以逗號分隔；最多五個。",
+                                     parent=self.frame)
+        if not raw:
+            return
+        paths = tuple(p.strip() for p in raw.split(","))
+        if not messagebox.askyesno("確認人工審查", "你已人工核對根因與候選範圍？此操作不授權修改或送出訊息。",
+                                   parent=self.frame):
+            return
+        if (generation != self.generation or not self.ready or self.ready_key != key
+                or self.active != cfg):
+            return
+        self.review_button.set_enabled(False)
+        threading.Thread(target=self.fetch_ci_review,args=(generation,cfg,key,run_id,category,paths),
+                         daemon=True).start()
+
+    def fetch_ci_review(self, generation, cfg, key, run_id, category, paths):
+        try:
+            review = manual_review(GitHub(get_token()),cfg,key,run_id,category,paths)
+            result = review
+        except Exception:
+            result = "無法確認審查證據或範圍；未取得修正授權。"
+        self.events.put((generation,"manual_review",(key,result)))
+
+    def show_ci_diagnostic(self):
+        if not self.ready or not self.active or self.ready_key is None:
+            return
+        self.diagnostic_button.set_enabled(False)
+        threading.Thread(target=self.fetch_ci_diagnostic,
+                         args=(self.generation, dict(self.active), self.ready_key), daemon=True).start()
+
+    def fetch_ci_diagnostic(self, generation, cfg, key):
+        try:
+            result = diagnostic_summary(GitHub(get_token()), cfg, key)
+        except Exception:
+            result = "無法確認目前 CI 證據；請重新監控或至 GitHub 人工核對。"
+        self.events.put((generation, "diagnostic", (key, result)))
 
     def continue_chat(self, browser_handoff=False):
         if not self.ready or not self.active:
@@ -713,6 +818,8 @@ class ProjectPanel:
         self.browser_handoff = browser_handoff
         self.next_button.set_enabled(False)
         self.chrome_button.set_enabled(False)
+        self.diagnostic_button.set_enabled(False)
+        self.review_button.set_enabled(False)
         self.status.set("重新確認目前 CI 狀態…")
         threading.Thread(target=self.verify, args=(self.generation, dict(self.active),
                          self.ready_key), daemon=True).start()

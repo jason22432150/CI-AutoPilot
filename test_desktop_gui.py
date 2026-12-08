@@ -36,6 +36,75 @@ class TestDesktopGUI(unittest.TestCase):
         except tk.TclError:
             pass
 
+    def test_local_queue_panel_isolation(self):
+        panel = self.app.panels[0]
+        window = panel.show_queue()
+        self.assertIsNotNone(window)
+        self.addCleanup(window.window.destroy)
+        first = window.queue.enqueue("first", priority=5)
+        second = window.queue.enqueue("second")
+        window.refresh()
+        self.assertEqual(window.view.get_children(), (first, second))
+        window.view.selection_set(second)
+        window.move(-1)
+        window.refresh()
+        self.assertEqual(window.view.get_children(), (second, first))
+        window.queue.pause()
+        window.refresh()
+        self.assertEqual(window.status.get(), "已暫停")
+        self.app.add(new_project(dict(repo="owner/other", ids="1",
+                                      url="https://chatgpt.com/c/def")))
+        other = self.app.panels[-1].show_queue()
+        self.assertIsNotNone(other)
+        self.addCleanup(other.window.destroy)
+        self.assertEqual(other.view.get_children(), ())
+        self.assertFalse(other.queue.is_paused())
+        self.assertFalse(self.errors)
+
+    def test_queue_panel_lifecycle_and_uncertain_protection(self):
+        panel = self.app.panels[0]
+        window = panel.show_queue()
+        self.assertIsNotNone(window)
+        with patch("queue_panel.simpledialog.askstring", return_value="first"), \
+                patch("queue_panel.simpledialog.askinteger", return_value=10):
+            window.buttons["新增"].invoke()
+        first = window.view.get_children()[0]
+        window.view.selection_set(first)
+        window.sync_buttons()
+        with patch("queue_panel.simpledialog.askstring", return_value="edited"):
+            window.buttons["編輯"].invoke()
+        self.assertEqual(window.queue.details()[0].prompt, "edited")
+        self.assertEqual(window.queue.details()[0].priority, 10)
+        self.assertEqual(window.queue.reserve_next().item_id, first)
+        window.queue.mark_timeout(first)
+        second = window.queue.enqueue("delete me")
+        third = window.queue.enqueue("cancel me")
+        window.refresh()
+        window.view.selection_set(first)
+        window.sync_buttons()
+        for label in ("編輯", "刪除", "取消", "上移", "下移"):
+            self.assertTrue(window.buttons[label].instate(["disabled"]))
+        window.view.selection_set(second)
+        window.sync_buttons()
+        with patch("queue_panel.messagebox.askyesno", return_value=False):
+            window.buttons["刪除"].invoke()
+        self.assertTrue(window.view.exists(second))
+        with patch("queue_panel.messagebox.askyesno", return_value=True):
+            window.buttons["刪除"].invoke()
+            window.buttons["清除等待"].invoke()
+        self.assertFalse(window.view.exists(second))
+        window.buttons["暫停"].invoke()
+        window.window.destroy()
+        reopened = panel.show_queue()
+        self.assertIsNotNone(reopened)
+        self.addCleanup(reopened.window.destroy)
+        self.assertEqual(reopened.status.get(), "已暫停")
+        self.assertEqual([(i.item_id, i.state) for i in reopened.queue.items()],
+                         [(first, "send_uncertain"), (third, "cancelled")])
+        reopened.buttons["恢復"].invoke()
+        self.assertIsNone(reopened.queue.reserve_next())
+        self.assertFalse(self.errors)
+
     def test_widgets_and_multi_project(self):
         self.assertEqual(len(self.app.panels), 1)
         self.app.add(new_project(dict(repo="owner/other")))
@@ -68,6 +137,26 @@ class TestDesktopGUI(unittest.TestCase):
         self.assertIsNone(panel.active)
         self.assertFalse(panel.ready)
         self.assertEqual(self.app.ledger.load_checkpoint(self.cfg), "stopped")
+        self.assertFalse(self.errors)
+
+    def test_failure_diagnostic_is_read_only(self):
+        panel = self.app.panels[0]
+        key = ("abc", ((101, 1, "failure"),))
+        panel.active = panel.config()
+        panel.set_locked(True)
+        panel.events.put((panel.generation, "ready", ("ready", key)))
+        panel.drain()
+        self.assertTrue(panel.diagnostic_button.instate(["!disabled"]))
+        with patch("desktop.threading.Thread") as thread:
+            panel.show_ci_diagnostic()
+            thread.return_value.start.assert_called_once()
+        with patch("desktop.messagebox.showinfo") as info:
+            panel.events.put((panel.generation, "diagnostic", (key, "metadata")))
+            panel.drain()
+            info.assert_called_once()
+        self.assertFalse(self.app.ledger.contains(self.cfg, key))
+        panel.stop()
+        self.assertTrue(panel.diagnostic_button.instate(["disabled"]))
         self.assertFalse(self.errors)
 
     def test_pending_response_blocks_restart(self):
