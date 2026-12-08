@@ -366,3 +366,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M05-T03-R20 — bind candidate scope to Git tree blobs
 - R19 fbec81d8d52c60539f1aecd58671ae10315e5b10: CI #197 (48058572274 push) / #198 (48058589353 PR), attempt 1, both success, 6/6 jobs and required steps. Core offline candidate 18/60, M05 2/8 unchanged.
 - Replace Contents metadata with exact Git commit/root tree validation; require unique 100644 blob entries and record candidate blob SHA. Reject truncated tree, symlinks, executable files and submodules. Updated mock test plus four subcases. No durable consent or dispatch; actual API path and local tests not exercised. Await CI.
+
+## M05-T03-R21 — persist historical human review evidence
+- R20 506e02fd7cdc3719a33217e5e75d03fbe28d504a: CI #199 (48063035542 push) / #200 (48063047793 PR), attempt 1, both success, 6/6 jobs and required steps. Core offline candidate 18/60, M05 2/8 unchanged.
+- Persist candidate evidence after generation/key check in desktop UI, isolated review-history.sqlite3, exact schema, atomic duplicate suppression per repository/run/attempt; store scope, SHA, category, steps, blob IDs and event. No token or raw log. Four tests; no local execution. Historical record only; no expiry, revocation, authenticated consent or dispatch. Existing ledger unchanged. Next verify CI and address actual authorized transport and pre-edit consent gaps rather than treating history as permission.

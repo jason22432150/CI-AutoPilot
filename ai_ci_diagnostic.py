@@ -73,6 +73,9 @@ class ManualReview:
     paths: tuple[str, ...] = ()
     candidate: bool = False
     blobs: tuple[tuple[str, str], ...] = ()
+    observation: CIObservation | None = None
+    category: str = ""
+    steps: tuple[tuple[int, int], ...] = ()
 
 def manual_review(client, cfg, key, run_id, category, paths):
     """Explicit human review input, not authorization or verified root cause."""
@@ -126,4 +129,4 @@ def manual_review(client, cfg, key, run_id, category, paths):
         raise ValueError("CI changed")
     return ManualReview(f"CI #{obs.run_number} / Attempt {obs.attempt} / Run ID {run_id}\n"
                         f"Commit: {sha}\n人工審查範圍候選；尚未授權修正。",
-                        proposal.paths, True, tuple(blobs))
+                        proposal.paths, True, tuple(blobs), obs, category, steps)

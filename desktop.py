@@ -10,7 +10,8 @@ from pathlib import Path
 import webbrowser
 from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay, normalize_repo, parse_workflow_ids, workflow_summary, branch_advice
 from ledger import Ledger
-from ai_ci_diagnostic import diagnostic_summary, manual_review
+from ai_ci_diagnostic import diagnostic_summary, manual_review, ManualReview
+from ai_ci_review_history import ReviewHistory
 from message_queue import MessageQueue
 from queue_schema import QueueSchema, QueueMigrationError
 from queue_panel import QueuePanel
@@ -637,6 +638,17 @@ class ProjectPanel:
                 key, result = text
                 if self.ready and self.active and self.ready_key == key:
                     self.review_button.set_enabled(True)
+                    if type(result) is ManualReview:
+                        review = result
+                        result = review.summary
+                        if review.candidate:
+                            result += "\n候選檔案：" + ", ".join(review.paths)
+                            try:
+                                history = ReviewHistory(self.app.config_path.with_name("review-history.sqlite3"))
+                                saved = history.record(self.active,key,review)
+                                result += "\n" + ("已保存歷史審查紀錄。" if saved else "此 Run／Attempt 已有歷史紀錄。")
+                            except Exception:
+                                result += "\n歷史紀錄保存失敗；未取得修正授權。"
                     messagebox.showinfo("人工修正範圍審查", result, parent=self.frame)
                 continue
             if kind == "diagnostic":
@@ -774,7 +786,7 @@ class ProjectPanel:
     def fetch_ci_review(self, generation, cfg, key, run_id, category, paths):
         try:
             review = manual_review(GitHub(get_token()),cfg,key,run_id,category,paths)
-            result = review.summary + ("\n候選檔案：" + ", ".join(review.paths) if review.candidate else "")
+            result = review
         except Exception:
             result = "無法確認審查證據或範圍；未取得修正授權。"
         self.events.put((generation,"manual_review",(key,result)))
