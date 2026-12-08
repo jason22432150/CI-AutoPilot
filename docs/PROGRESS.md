@@ -307,3 +307,8 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M05-T03-R05 — selective step log retrieval
 - R04 6374d9d3e21f691ece4acb9d0ac1748d595966ba: CI #167 (48003384374 push) / #168 (48003392650 PR #2), attempt 1, both success, 6/6 jobs. Core 18/60, M05 2/8 unchanged.
 - GitHub REST workflow jobs docs (https://docs.github.com/en/rest/actions/workflow-jobs) document GET /repos/{owner}/{repo}/actions/jobs/{job_id}/steps/{step_number}/logs with API version 2026-03-10. Add selective read-only retrieval using exact failed step identities, bounded 20 steps, existing TLS/redirect/byte limits and final metadata recheck. No fallback to job logs, no raw text output, no root cause or automatic dispatch claim. Seven mock tests and compile check; live endpoint and local tests not verified. Next verify CI, then validate actual failed step endpoint and root cause review contract.
+
+## M05-T03-R06 — fail-closed review contract
+- R05 c660213e741ac3337dc6f9c3fe50b8e0b87ada52: CI #169 (48005557260 push) / #170 (48005565632 PR #2), attempt 1, both success, 6/6 jobs. Core 18/60, M05 2/8 unchanged.
+- Historical CI #132 (47755783348 attempt 1, SHA 13456fde02f2312b0554d3a4269b4f2dd1439f82) returned three failed Unit tests steps #6 via job API; connector rejected step log endpoint, not proof of API failure. No live log validation or root cause claim.
+- Add review contract requiring exact failed step coverage, current attempt, fixed vocabulary, repeated metadata verification, manual review only. Nine mock tests, compile check; no local execution. Next verify CI and obtain authorized real step log evidence; no automatic dispatch or fix.
