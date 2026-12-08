@@ -1,3 +1,4 @@
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -53,10 +54,14 @@ class TestRepairFence(unittest.TestCase):
         self.assertEqual(sum(results),1)
     def test_foreign_db(self):
         path=Path(self.tmp.name)/"foreign.db"
-        with sqlite3.connect(path) as db:
-            db.execute("CREATE TABLE unrelated (id INTEGER)")
+        with closing(sqlite3.connect(path)) as db:
+            with db:
+                db.execute("CREATE TABLE unrelated (id INTEGER)")
         with self.assertRaises(ValueError):
             RepairFence(path)
+        # Verify that both the fixture creator and rejected store released the file.
+        path.unlink()
+        self.assertFalse(path.exists())
     def test_cross_turn_duplicate(self):
         self.assertTrue(self.approve())
         scope=replace(self.e.scope,turn_id="turn-2")
