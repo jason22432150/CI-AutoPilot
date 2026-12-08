@@ -139,6 +139,26 @@ class TestDesktopGUI(unittest.TestCase):
         self.assertEqual(self.app.ledger.load_checkpoint(self.cfg), "stopped")
         self.assertFalse(self.errors)
 
+    def test_failure_diagnostic_is_read_only(self):
+        panel = self.app.panels[0]
+        key = ("abc", ((101, 1, "failure"),))
+        panel.active = panel.config()
+        panel.set_locked(True)
+        panel.events.put((panel.generation, "ready", ("ready", key)))
+        panel.drain()
+        self.assertTrue(panel.diagnostic_button.instate(["!disabled"]))
+        with patch("desktop.threading.Thread") as thread:
+            panel.show_ci_diagnostic()
+            thread.return_value.start.assert_called_once()
+        with patch("desktop.messagebox.showinfo") as info:
+            panel.events.put((panel.generation, "diagnostic", (key, "metadata")))
+            panel.drain()
+            info.assert_called_once()
+        self.assertFalse(self.app.ledger.contains(self.cfg, key))
+        panel.stop()
+        self.assertTrue(panel.diagnostic_button.instate(["disabled"]))
+        self.assertFalse(self.errors)
+
     def test_pending_response_blocks_restart(self):
         panel = self.app.panels[0]
         self.app.ledger.checkpoint(self.cfg, "awaiting_response")

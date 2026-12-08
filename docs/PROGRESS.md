@@ -350,3 +350,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M05-T03-R16 — production integration audit
 - R15 69826ac34fba91bf8560a7a697a3542d9c523797: CI #189 (48051297339 push) / #190 (48051305936 PR #2), attempt 1, both success, 6/6 jobs; all required steps passed. Core offline candidate count 18/60, M05 2/8 unchanged.
 - Audit actual desktop, ledger, native host, extension and adapter against WEB-FIRST.md. See M05-INTEGRATION-AUDIT.md. No production code changes or live browser claims. Next implement explicit manual failed-CI diagnostic handoff on existing guarded path, with current identity checks, no raw log transmission, no automatic repair; preserve accepted manual continuation. Automatic exact-conversation transport remains a separate unresolved prerequisite.
+
+## M05-T03-R17 — desktop read-only CI diagnostic
+- R16 2b4dd6c750e1558d0aafa40fa668bf856a76396d: CI #191 (48053677939 push) / #192 (48053689521 PR), attempt 1, success, 6/6 jobs and required steps. Core offline candidate 18/60, M05 2/8 unchanged.
+- Add explicit desktop diagnostic button for non-success ready events. Background read-only snapshot and attempt-scoped failed Job/Step IDs, current event recheck, generation guard, bounded counts; no raw logs, receipt consumption, browser dispatch or automatic fix. Preserve manual continuation. Four unit tests and one Tk GUI integration test; local execution unavailable, await CI. Next integrate safe Step receipt hints into diagnostic, manual review remains required.

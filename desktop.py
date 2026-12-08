@@ -10,6 +10,7 @@ from pathlib import Path
 import webbrowser
 from autopilot import GitHub, Gate, get_token, validate, parse_status, STOP, completed_key, retry_delay, normalize_repo, parse_workflow_ids, workflow_summary, branch_advice
 from ledger import Ledger
+from ai_ci_diagnostic import diagnostic_summary
 from message_queue import MessageQueue
 from queue_schema import QueueSchema, QueueMigrationError
 from queue_panel import QueuePanel
@@ -155,6 +156,9 @@ class ProjectPanel:
         frame.rowconfigure(9, weight=1)
         ttk.Button(frame, text="本機智慧佇列（實驗）", command=self.show_queue).grid(
             row=14, column=0, columnspan=2, sticky="w", pady=4)
+        self.diagnostic_button = ActionButton(frame, text="CI 失敗診斷（唯讀）",
+            command=self.show_ci_diagnostic, state="disabled")
+        self.diagnostic_button.grid(row=15, column=0, columnspan=2, sticky="w", pady=4)
         self.restore_hint(self.config())
 
     def show_queue(self):
@@ -626,6 +630,12 @@ class ProjectPanel:
                 continue
             if kind == "ready":
                 text, self.ready_key = text
+            if kind == "diagnostic":
+                key, result = text
+                if self.ready and self.active and self.ready_key == key:
+                    self.diagnostic_button.set_enabled(True)
+                    messagebox.showinfo("CI 失敗診斷", result, parent=self.frame)
+                continue
             if kind == "verified":
                 self.finish_continue(text)
                 continue
@@ -646,6 +656,7 @@ class ProjectPanel:
                     self.status.set("任務狀態保存失敗：" + str(exc))
                     continue
                 self.ready = True
+                self.diagnostic_button.set_enabled(any(c != "success" for _, _, c in self.ready_key[1]))
                 self.next_button.set_enabled(True)
                 self.chrome_button.set_enabled(sys.platform == "darwin")
                 self.open_ready_dialog()
@@ -715,8 +726,23 @@ class ProjectPanel:
         self.set_locked(False)
         self.next_button.set_enabled(False)
         self.chrome_button.set_enabled(False)
+        self.diagnostic_button.set_enabled(False)
         self.status.set("已停止" if not error else "已停止；狀態保存失敗：" + error)
         self.app.refresh_tab(self)
+
+    def show_ci_diagnostic(self):
+        if not self.ready or not self.active or self.ready_key is None:
+            return
+        self.diagnostic_button.set_enabled(False)
+        threading.Thread(target=self.fetch_ci_diagnostic,
+                         args=(self.generation, dict(self.active), self.ready_key), daemon=True).start()
+
+    def fetch_ci_diagnostic(self, generation, cfg, key):
+        try:
+            result = diagnostic_summary(GitHub(get_token()), cfg, key)
+        except Exception:
+            result = "無法確認目前 CI 證據；請重新監控或至 GitHub 人工核對。"
+        self.events.put((generation, "diagnostic", (key, result)))
 
     def continue_chat(self, browser_handoff=False):
         if not self.ready or not self.active:
@@ -731,6 +757,7 @@ class ProjectPanel:
         self.browser_handoff = browser_handoff
         self.next_button.set_enabled(False)
         self.chrome_button.set_enabled(False)
+        self.diagnostic_button.set_enabled(False)
         self.status.set("重新確認目前 CI 狀態…")
         threading.Thread(target=self.verify, args=(self.generation, dict(self.active),
                          self.ready_key), daemon=True).start()
