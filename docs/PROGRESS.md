@@ -343,3 +343,6 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 ## M05-T03-R14 — compose offline repair assessment
 - R13 1d0451912c67c7a3c59021cd9ce7181e02d2153e: Cross-platform CI #185 (48044091482 push) / #186 (48044102570 PR #2), Commit diff smoke #1 (48044091487 push), attempt 1, all success, 7/7 jobs, live metadata step success. Core 18/60, M05 2/8 unchanged.
 - Compose refreshed proposal, live diff collector, replacement CI candidate and atomic SQLite fixture marker consumption. Consume only after all checks pass. Seven fixture tests; no local execution. This is post-change offline assessment, NOT pre-edit approval, authenticated consent, semantic review or actual dispatch. Existing marker expiry and rollback limitations remain. Next verify CI and assess actual integration gaps before adding more abstractions.
+
+## M05-T03-R15 — repair test syntax
+- R14 303ee55bdea460dafb5838d02ba06d2f4399753c: CI #187 (48050016181 push) / #188 (48050029517 PR #2), attempt 1, both failure; all six jobs failed Unit tests step #6. Linux job 147421040518 and Windows job 147421085035 logs confirm SyntaxError unterminated string literal at test_ai_ci_repair_flow.py line 36. Remove stray quote; preserve all seven tests and workflow checks. No production changes. Await new CI; defer integration audit to R16. Core 18/60, M05 2/8 unchanged.

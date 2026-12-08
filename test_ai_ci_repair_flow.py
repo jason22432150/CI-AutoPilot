@@ -33,7 +33,7 @@ class TestRepairFlow(unittest.TestCase):
     def assess(self, *, diff=None, proposal=None, checks=None, error=None):
         with patch("ai_ci_repair_flow.propose_repair",return_value=proposal or self.p), \
              patch("ai_ci_repair_flow.collect_diff",return_value=diff or self.diff,side_effect=error):
-            return assess_repair(None,self.fence,(self.e,),self.failed,self.att,"b"*40",
+            return assess_repair(None,self.fence,(self.e,),self.failed,self.att,"b"*40,
                                  self.checks if checks is None else checks,self.accept)
     def test_once_across_restart(self):
         self.approve()
