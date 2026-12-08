@@ -346,3 +346,7 @@ M02-T04-R01 SHA 9d1b3ffbd0a7b8739adc62ed93f95405526f7801：Cross-platform CI #11
 
 ## M05-T03-R15 — repair test syntax
 - R14 303ee55bdea460dafb5838d02ba06d2f4399753c: CI #187 (48050016181 push) / #188 (48050029517 PR #2), attempt 1, both failure; all six jobs failed Unit tests step #6. Linux job 147421040518 and Windows job 147421085035 logs confirm SyntaxError unterminated string literal at test_ai_ci_repair_flow.py line 36. Remove stray quote; preserve all seven tests and workflow checks. No production changes. Await new CI; defer integration audit to R16. Core 18/60, M05 2/8 unchanged.
+
+## M05-T03-R16 — production integration audit
+- R15 69826ac34fba91bf8560a7a697a3542d9c523797: CI #189 (48051297339 push) / #190 (48051305936 PR #2), attempt 1, both success, 6/6 jobs; all required steps passed. Core offline candidate count 18/60, M05 2/8 unchanged.
+- Audit actual desktop, ledger, native host, extension and adapter against WEB-FIRST.md. See M05-INTEGRATION-AUDIT.md. No production code changes or live browser claims. Next implement explicit manual failed-CI diagnostic handoff on existing guarded path, with current identity checks, no raw log transmission, no automatic repair; preserve accepted manual continuation. Automatic exact-conversation transport remains a separate unresolved prerequisite.
